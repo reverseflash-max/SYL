@@ -603,12 +603,74 @@ def save_settings(settings: dict) -> None:
     _write_json(SETTINGS_FILE, merged)
 
 
+def book_key(title: str | None) -> str:
+    return (title or "").strip().lower()
+
+
+def cap_for(entity: dict, settings: dict | None = None, books: list[dict] | None = None) -> int | None:
+    """
+    The spoiler chapter that applies to an entity: how far you've read its own
+    book (or had, if you removed the book), else the general one in settings.
+    Pass settings and books when asking about many entities.
+    """
+    settings = load_settings() if settings is None else settings
+    books = load_books() if books is None else books
+    key = book_key(entity.get("book"))
+    chapter = None
+    if key:
+        book = next((b for b in books if book_key(b["title"]) == key), None)
+        removed = settings.get("removed_books")
+        if book:
+            chapter = book["chapter"]
+        elif isinstance(removed, dict) and removed.get(key) is not None:
+            chapter = parse_chapter(removed[key])
+    return chapter if chapter is not None else settings.get("spoiler_chapter")
+
+
+def is_past(entity: dict, cap: int | None) -> bool:
+    """First appears after chapter `cap`: even its name would be a spoiler."""
+    return cap is not None and entity["discovery_chapter"] > cap
+
+
+def visible_lore(entity: dict, cap: int | None) -> dict[str, Any]:
+    """The AI lore, or empty lore if it was written from chapters past `cap`."""
+    lore = entity["ai_lore_enhancement"]
+    if cap is None:
+        return lore
+    limit = lore["spoiler_limit_chapter"]
+    if limit is None:  # older lore: count it as written from every fact
+        limit = max((f["chapter"] for f in entity["user_captured_facts"]), default=0)
+    return empty_lore() if limit > cap else lore
+
+
 def visible_facts(entity: dict, spoiler_chapter: int | None) -> list[dict]:
     """Facts at or before the spoiler chapter (all facts if no limit)."""
     facts = entity["user_captured_facts"]
     if spoiler_chapter is None:
         return list(facts)
     return [f for f in facts if f["chapter"] <= spoiler_chapter]
+
+
+# First words that don't identify anyone: "The One Ring" must not match every
+# "the", nor "Lord Ruler" every lord. Same list as kTitleWords in models.dart.
+TITLE_WORDS = {
+    "the", "lord", "lady", "king", "queen", "prince", "princess", "sir", "ser", "dame", "master", "mistress",
+    "captain", "commander", "general", "emperor", "empress", "duke", "duchess", "count", "countess", "baron",
+    "father", "mother", "brother", "sister", "uncle", "aunt", "old", "young", "great", "high", "doctor",
+    "mount", "house", "black", "white", "red", "grey", "green", "blue",
+}
+
+
+def mention_names(entity: dict) -> list[str]:
+    """
+    What an entity may be called inside a fact: its name, its other names and,
+    for people, the first name ("Samwise"; but "Minas" could be Tirith or Morgul).
+    """
+    names = [entity["name"]] + entity["external_data"]["aliases"]
+    first = (entity["name"].split() or [""])[0]
+    if entity["type"] in ("Character", "Other") and first.lower() not in TITLE_WORDS:
+        names.append(first)
+    return [n for n in dict.fromkeys(names) if len(n.strip()) >= 3]
 
 
 def mentions(entity: dict, entities: list[dict], spoiler_chapter: int | None = None) -> list[dict]:
@@ -618,9 +680,8 @@ def mentions(entity: dict, entities: list[dict], spoiler_chapter: int | None = N
     for other in entities:
         if other["id"] == entity["id"]:
             continue
-        names = [other["name"], other["name"].split()[0]] + other["external_data"]["aliases"]
-        for n in names:
-            if len(n) >= 3 and re.search(r"\b" + re.escape(n) + r"\b", text, re.IGNORECASE):
+        for n in mention_names(other):
+            if re.search(r"\b" + re.escape(n) + r"\b", text, re.IGNORECASE):
                 found.append(other)
                 break
     return found

@@ -14,8 +14,9 @@ import '../services/wikidata_service.dart';
 /// `context.watch<LibraryStore>()` and call its methods to change things;
 /// every change is written straight to disk.
 class LibraryStore extends ChangeNotifier {
-  LibraryStore({WikidataService? wikidata, AiService? ai, SyncService? sync, OpenLibraryService? openLibrary})
-      : clock = DateTime.now,
+  LibraryStore({WikidataService? wikidata, AiService? ai, SyncService? sync, OpenLibraryService? openLibrary, SylStorage? storage})
+      : _storage = storage,
+        clock = DateTime.now,
         wikidata = wikidata ?? WikidataService(),
         ai = ai ?? AiService(),
         sync = sync ?? SyncService(),
@@ -29,11 +30,12 @@ class LibraryStore extends ChangeNotifier {
     List<Book>? books,
     SyncService? sync,
     WikidataService? wikidata,
+    AiService? ai,
     OpenLibraryService? openLibrary,
     DateTime Function()? clock,
   })  : clock = clock ?? DateTime.now,
         wikidata = wikidata ?? WikidataService(),
-        ai = AiService(),
+        ai = ai ?? AiService(),
         sync = sync ?? SyncService(),
         openLibrary = openLibrary ?? OpenLibraryService(),
         _memoryOnly = true {
@@ -68,11 +70,31 @@ class LibraryStore extends ChangeNotifier {
   AppSettings get settings => _settings;
   bool get loading => _loading;
   String? get error => _error;
+
+  /// Something the user should know about that didn't stop the library opening.
+  String? get notice => _notice;
+  String? _notice;
   String get dataPath => _storage?.root.path ?? '';
   bool isBusy(String id) => _busy.contains(id);
 
   /// All your books, in the order you added them.
   List<Book> get bookList => List.unmodifiable(_books);
+
+  /// Goes up with every change to the library, so a sync can tell whether you
+  /// changed something while it was waiting for the PC.
+  int _revision = 0;
+
+  /// Who is named in whose facts, worked out once between changes: the map
+  /// and the entry page ask for it on every rebuild.
+  final Map<String, List<Entity>> _mentions = {};
+  final Map<String, RegExp?> _patterns = {};
+
+  @override
+  void notifyListeners() {
+    _mentions.clear();
+    _patterns.clear();
+    super.notifyListeners();
+  }
 
   /// The book the Library and Map show, if any.
   Book? get currentBook => bookByTitle(_settings.currentBook);
@@ -90,11 +112,27 @@ class LibraryStore extends ChangeNotifier {
   }
 
   /// The spoiler shield for a book: how far you've read it. Entries with no
-  /// book, or a book you haven't set a chapter for, are not limited.
-  int? chapterFor(String? bookTitle) => bookByTitle(bookTitle)?.chapter;
+  /// book, or a book you haven't set a chapter for, are not limited. A book
+  /// you removed keeps the chapter you'd reached.
+  int? chapterFor(String? bookTitle) {
+    final b = bookByTitle(bookTitle);
+    return b != null || bookTitle == null ? b?.chapter : _settings.removedBooks[_titleKey(bookTitle)];
+  }
+
+  static String _titleKey(String title) => title.trim().toLowerCase();
 
   /// The spoiler shield that applies to [e]: its own book's chapter.
   int? capFor(Entity e) => chapterFor(e.book);
+
+  /// Whether [e] first appears past your chapter in its book. Such entries are
+  /// counted, never named, everywhere in the app.
+  bool isHidden(Entity e) => e.isPast(capFor(e));
+
+  /// Every entry you've reached.
+  List<Entity> get visibleEntities => _entities.where((e) => !isHidden(e)).toList();
+
+  /// [e]'s AI lore, unless it was written from chapters you haven't reached.
+  Lore loreFor(Entity e) => e.visibleLore(capFor(e));
 
   /// Before books existed there was one chapter for everything: every book
   /// starts with that chapter, so nothing hidden before becomes visible.
@@ -129,7 +167,8 @@ class LibraryStore extends ChangeNotifier {
     _error = null;
     notifyListeners();
     try {
-      _storage ??= await SylStorage.open();
+      final storage = _storage ??= await SylStorage.open();
+      await storage.settled();
       _entities = await _storage!.loadEntities();
       _relationships = await _storage!.loadRelationships();
       _settings = await _storage!.loadSettings();
@@ -142,6 +181,10 @@ class LibraryStore extends ChangeNotifier {
         _books = books;
       }
       await tidyBooks();
+      if (storage.unreadable.isNotEmpty) {
+        _notice = "SYL couldn't read ${storage.unreadable.join(', ')}. A copy is kept in the data folder"
+            '${_settings.syncUrl.isEmpty ? '.' : '; a sync may bring back what was in it.'}';
+      }
     } catch (e) {
       _error = 'Could not open the SYL library: $e';
     } finally {
@@ -208,11 +251,22 @@ class LibraryStore extends ChangeNotifier {
       if (title == null || title.isEmpty) continue;
       final book = bookByTitle(title);
       if (book == null) {
+        if (_settings.removedBooks.containsKey(_titleKey(title))) continue; // you removed it
         _books.add(Book(id: _uniqueBookId(title, _books), title: title, updatedAt: nowIso()));
         changed = true;
       } else if (book.title != e.book) {
         await _put(e.copyWith(book: book.title));
       }
+    }
+    // A removed book that came back (with a sync) takes up your old chapter again.
+    for (final (i, b) in _books.indexed.toList()) {
+      if (!_settings.removedBooks.containsKey(_titleKey(b.title))) continue;
+      final chapter = _settings.removedBooks[_titleKey(b.title)];
+      if (b.chapter == null && chapter != null) {
+        _books[i] = b.copyWith(chapter: chapter, updatedAt: nowIso());
+        changed = true;
+      }
+      await _forgetRemoved(b.title);
     }
     final current = bookByTitle(_settings.currentBook);
     if (current != null && current.title != _settings.currentBook) {
@@ -237,8 +291,11 @@ class LibraryStore extends ChangeNotifier {
 
   int get visibleFactCount => _entities.fold(0, (n, e) => n + e.visibleFacts(capFor(e)).length);
 
-  /// Whether a link is past the chapter you've reached in its book.
+  /// Whether you've reached the link's chapter in its book, and both its ends.
   bool linkVisible(Relationship r) {
+    for (final e in [byId(r.source), byId(r.target)]) {
+      if (e != null && isHidden(e)) return false;
+    }
     if (r.chapter == null) return true;
     final cap = chapterFor(byId(r.source)?.book ?? byId(r.target)?.book);
     return cap == null || r.chapter! <= cap;
@@ -247,17 +304,19 @@ class LibraryStore extends ChangeNotifier {
   List<Relationship> linksFor(String id) => _relationships.where((r) => r.involves(id) && linkVisible(r)).toList();
 
   /// Other entities whose name or alias shows up in [e]'s visible facts.
-  List<Entity> mentionsIn(Entity e) {
+  List<Entity> mentionsIn(Entity e) => _mentions[e.id] ??= _findMentions(e);
+
+  List<Entity> _findMentions(Entity e) {
     final text = e.visibleFacts(capFor(e)).map((f) => f.text).join(' ');
     if (text.isEmpty) return [];
     return _entities.where((o) {
-      if (o.id == e.id) return false;
-      return o.names.any((n) => RegExp('\\b${RegExp.escape(n)}\\b', caseSensitive: false).hasMatch(text));
+      if (o.id == e.id || isHidden(o)) return false;
+      return _patterns.putIfAbsent(o.id, () => o.mentionPattern)?.hasMatch(text) ?? false;
     }).toList();
   }
 
   /// Entities that mention [e] in their facts (backlinks).
-  List<Entity> mentionedBy(Entity e) => _entities.where((o) => o.id != e.id && mentionsIn(o).any((m) => m.id == e.id)).toList();
+  List<Entity> mentionedBy(Entity e) => _entities.where((o) => o.id != e.id && !isHidden(o) && mentionsIn(o).any((m) => m.id == e.id)).toList();
 
   List<Entity> search(String q, {String? type}) {
     final query = q.trim().toLowerCase();
@@ -266,7 +325,7 @@ class LibraryStore extends ChangeNotifier {
       if (query.isEmpty) return true;
       if (e.name.toLowerCase().contains(query)) return true;
       if (e.external.aliases.any((a) => a.toLowerCase().contains(query))) return true;
-      if (e.lore.tags.any((t) => t.toLowerCase().contains(query))) return true;
+      if (loreFor(e).tags.any((t) => t.toLowerCase().contains(query))) return true;
       return e.visibleFacts(capFor(e)).any((f) => f.text.toLowerCase().contains(query));
     }).toList();
   }
@@ -280,7 +339,8 @@ class LibraryStore extends ChangeNotifier {
       status: e.meta.status,
       source: e.meta.source,
     ));
-    await _storage?.saveEntity(updated);
+    // In memory first: a second quick change must build on this one.
+    _revision++;
     final i = _entities.indexWhere((x) => x.id == e.id);
     if (i >= 0) {
       _entities[i] = updated;
@@ -288,6 +348,7 @@ class LibraryStore extends ChangeNotifier {
       _entities.add(updated);
       _entities.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     }
+    await _storage?.saveEntity(updated);
     notifyListeners();
   }
 
@@ -322,7 +383,7 @@ class LibraryStore extends ChangeNotifier {
   Future<void> updateEntity(Entity e) => _put(e);
 
   Future<void> deleteEntity(String id) async {
-    await _storage?.deleteEntity(id);
+    _revision++;
     _entities.removeWhere((e) => e.id == id);
     final now = nowIso();
     _deleted.entities[id] = now;
@@ -330,6 +391,7 @@ class LibraryStore extends ChangeNotifier {
       _deleted.relationships[r.key] = now;
     }
     _relationships.removeWhere((r) => r.involves(id));
+    await _storage?.deleteEntity(id);
     await _storage?.saveRelationships(_relationships);
     await _storage?.saveDeleted(_deleted);
     notifyListeners();
@@ -367,8 +429,8 @@ class LibraryStore extends ChangeNotifier {
   Future<void> removeFact(Entity e, String factId) async {
     final current = byId(e.id) ?? e;
     _deleted.facts[factId] = nowIso();
-    await _storage?.saveDeleted(_deleted);
     await _put(current.copyWith(facts: current.facts.where((f) => f.id != factId).toList()));
+    await _storage?.saveDeleted(_deleted);
   }
 
   Future<void> addLink(String source, String target, String type, {String description = '', int? chapter}) async {
@@ -376,6 +438,7 @@ class LibraryStore extends ChangeNotifier {
     final exists = _relationships.any(
         (r) => r.source == source && r.target == target && r.type.toLowerCase() == type.toLowerCase());
     if (exists) return;
+    _revision++;
     _relationships.add(Relationship(
       source: source,
       target: target,
@@ -389,6 +452,7 @@ class LibraryStore extends ChangeNotifier {
   }
 
   Future<void> removeLink(Relationship r) async {
+    _revision++;
     _relationships.removeWhere((x) => x.source == r.source && x.target == r.target && x.type == r.type);
     _deleted.relationships[r.key] = nowIso();
     await _storage?.saveRelationships(_relationships);
@@ -405,6 +469,7 @@ class LibraryStore extends ChangeNotifier {
   // ---- books -------------------------------------------------------------------
 
   Future<void> _saveBooks() async {
+    _revision++;
     await _storage?.saveBooks(_books);
     notifyListeners();
   }
@@ -425,19 +490,23 @@ class LibraryStore extends ChangeNotifier {
     final existing = bookByTitle(t);
     if (existing != null) return existing;
     if (t.isEmpty) throw ArgumentError('A book needs a title');
+    // Adding a removed book again: its entries are shielded where you left off.
+    final leftOff = _settings.removedBooks[_titleKey(t)];
     final b = Book(
       id: _uniqueBookId(t, _books),
       title: t,
       author: author.trim(),
       totalChapters: totalChapters,
       chapterNames: chapterNames,
-      chapter: chapter,
+      chapter: chapter ?? leftOff,
       status: status,
       openLibraryKey: openLibraryKey,
       coverId: coverId,
       updatedAt: nowIso(),
     );
+    _revision++;
     _books.add(b);
+    await _forgetRemoved(t);
     if (currentBook == null && status == 'reading') {
       _settings = _settings.copyWith(currentBook: t);
       await _storage?.saveSettings(_settings);
@@ -453,6 +522,7 @@ class LibraryStore extends ChangeNotifier {
     final i = _books.indexWhere((x) => x.id == b.id);
     if (i < 0) return;
     final old = _books[i];
+    _revision++;
     _books[i] = _logReading(old, b).copyWith(updatedAt: nowIso());
     if (old.title != b.title) {
       for (final e in _entities.where((e) => sameTitle(e.book, old.title)).toList()) {
@@ -488,16 +558,28 @@ class LibraryStore extends ChangeNotifier {
     return b.copyWith(readingLog: log, clearFinishedAt: true);
   }
 
+  /// You read the last chapter: the book is finished, and today counts as a
+  /// day you read. Returns the book as it was, for [updateBook] to undo it.
+  Future<Book> finishBook(Book b) async {
+    final before = _books.where((x) => x.id == b.id).firstOrNull ?? b;
+    await updateBook(_markedToday(before).copyWith(status: 'finished'));
+    return before;
+  }
+
   /// "I read today": today counts for your streak even if you didn't finish a chapter.
   Future<void> markReadToday(Book b) async {
     final current = _books.where((x) => x.id == b.id).firstOrNull;
     if (current == null) return;
+    await updateBook(_markedToday(current));
+  }
+
+  Book _markedToday(Book b) {
     final today = dayKey(clock());
-    final day = current.readOn(today) ?? ReadingDay(today);
-    await updateBook(current.copyWith(
-      readingLog: [for (final d in current.readingLog) if (d.date != today) d, day.copyWith(marked: true)]
+    final day = b.readOn(today) ?? ReadingDay(today);
+    return b.copyWith(
+      readingLog: [for (final d in b.readingLog) if (d.date != today) d, day.copyWith(marked: true)]
         ..sort((x, y) => x.date.compareTo(y.date)),
-    ));
+    );
   }
 
   /// Your reading habit across every book, as of now.
@@ -553,12 +635,24 @@ class LibraryStore extends ChangeNotifier {
   Future<void> setCurrentBook(String? title) =>
       updateSettings(title == null ? _settings.copyWith(clearBook: true) : _settings.copyWith(currentBook: title));
 
-  /// Removes a book from your list. Its entries stay (they keep the title).
+  Future<void> _forgetRemoved(String title) async {
+    if (!_settings.removedBooks.containsKey(_titleKey(title))) return;
+    _settings = _settings.copyWith(removedBooks: {..._settings.removedBooks}..remove(_titleKey(title)));
+    await _storage?.saveSettings(_settings);
+  }
+
+  /// Removes a book from your list. Its entries stay (they keep the title),
+  /// and so does their spoiler shield.
   Future<void> deleteBook(String id) async {
     final b = _books.where((x) => x.id == id).firstOrNull;
     if (b == null) return;
+    _revision++;
     _books.removeWhere((x) => x.id == id);
     _deleted.books[id] = nowIso();
+    if (_entities.any((e) => sameTitle(e.book, b.title))) {
+      _settings = _settings.copyWith(removedBooks: {..._settings.removedBooks, _titleKey(b.title): b.chapter});
+      await _storage?.saveSettings(_settings);
+    }
     await _storage?.saveDeleted(_deleted);
     if (_settings.currentBook == b.title) {
       final next = _books.where((x) => x.status == 'reading').firstOrNull;
@@ -581,19 +675,33 @@ class LibraryStore extends ChangeNotifier {
     notifyListeners();
     try {
       final before = _entities.length;
-      final r = await sync.sync(
-        _settings.syncUrl,
-        _settings.syncCode,
-        entities: _entities,
-        relationships: _relationships,
-        deleted: _deleted,
-        books: _books,
-      );
-      await _storage?.replaceLibrary(r.entities, r.relationships, r.deleted, books: r.books);
+      late SyncResult r;
+      for (var attempt = 1; ; attempt++) {
+        final sent = _revision;
+        r = await sync.sync(
+          _settings.syncUrl,
+          _settings.syncCode,
+          entities: _entities,
+          relationships: _relationships,
+          deleted: _deleted,
+          books: _books,
+        );
+        if (sent == _revision) break;
+        // You changed something while the PC was answering, so its answer
+        // doesn't have it: send the library again rather than lose the change.
+        if (attempt == 5) throw SyncException('The library kept changing during the sync. Try again in a moment.');
+      }
       _entities = [...r.entities];
       _relationships = [...r.relationships];
       _deleted = r.deleted;
       if (r.books != null) _books = [...r.books!];
+      // Written again if something changes while the files are being saved.
+      for (int? saved; saved != _revision;) {
+        final first = saved == null;
+        saved = _revision;
+        await _storage?.replaceLibrary([..._entities], [..._relationships], _deleted,
+            books: r.books == null ? null : [..._books], backup: first);
+      }
       await tidyBooks();
       final diff = _entities.length - before;
       final change = diff == 0 ? 'no new entries' : (diff > 0 ? '$diff new' : '${-diff} removed');
@@ -623,7 +731,8 @@ class LibraryStore extends ChangeNotifier {
     notifyListeners();
     try {
       final info = await wikidata.fetch(qid);
-      await _put(_applyWikidata(byId(e.id) ?? e, info));
+      final now = byId(e.id);
+      if (now != null) await _put(_applyWikidata(now, info)); // null: deleted meanwhile
     } finally {
       _busy.remove(e.id);
       notifyListeners();
@@ -649,7 +758,9 @@ class LibraryStore extends ChangeNotifier {
       final current = byId(e.id) ?? e;
       final lore = await ai.generateLore(
           e: current, connections: _connectionsText(current), settings: _settings, chapter: capFor(current));
-      await _put(current.copyWith(lore: lore));
+      // Writing takes a while: keep any facts added (or a deletion) meanwhile.
+      final now = byId(e.id);
+      if (now != null) await _put(now.copyWith(lore: lore));
     } finally {
       _busy.remove(e.id);
       notifyListeners();

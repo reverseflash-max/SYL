@@ -32,7 +32,8 @@ A spoiler-aware fantasy reading companion. The user records facts per chapter. S
 - Every delete (entity, fact, link) must be recorded in `data/deleted.json` (`record_deletion` / `DeletedLog`), or a sync will bring it back.
 - Merging happens only on the PC (`syl_sync.merge_libraries`). The app sends its library and stores whatever comes back.
 - Wikidata and AI never overwrite or delete user facts.
-- Everything that shows facts or sends them to the AI must go through the spoiler filter (`visible_facts` / `visibleFacts`).
+- Everything that shows facts or sends them to the AI must go through the spoiler filter (`visible_facts` / `visibleFacts`). The same goes for entries (`is_past` / `isHidden`, `visibleEntities`), links (`link_visible` / `linkVisible`) and AI lore (`visible_lore` / `loreFor`). The chapter is the entry's own book's (`cap_for` / `capFor`), not the one in settings.
+- In `LibraryStore`, change memory before the first `await`, bump `_revision`, then save. After a slow call (AI, Wikidata, sync), look the entry up again before saving it: it may have changed or been deleted meanwhile.
 - No Telegram or other notification code belongs in this project.
 - After `flutter analyze` passes, run the app and open every screen. Analyze does not catch runtime state bugs.
 - Design checks (`mobile/test/design/design_check_test.dart`) must pass: 48dp tap targets, labels, contrast, 11sp minimum, the app font everywhere. Run them with `SYL_SHOTS=<dir>` and look at the contact sheet after any UI change.

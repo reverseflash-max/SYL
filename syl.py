@@ -36,6 +36,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import Callable
 
 import syl_core as core
 
@@ -58,12 +59,27 @@ def require(query: str) -> dict:
     return e
 
 
-def spoiler_cap(args) -> int | None:
+def shield(args) -> Callable[[dict], int | None]:
+    """The spoiler chapter for each entity: how far you've read its own book."""
     if getattr(args, "all_chapters", False):
-        return None
+        return lambda e: None
     if getattr(args, "chapter_cap", None) is not None:
-        return args.chapter_cap
-    return core.load_settings().get("spoiler_chapter")
+        return lambda e: args.chapter_cap
+    settings, books = core.load_settings(), core.load_books()
+    return lambda e: core.cap_for(e, settings, books)
+
+
+def reached(ents: list[dict], cap) -> list[dict]:
+    """The entities you've come across so far."""
+    return [e for e in ents if not core.is_past(e, cap(e))]
+
+
+def link_visible(rel: dict, ents: dict[str, dict], cap) -> bool:
+    ends = [ents[i] for i in (rel["source"], rel["target"]) if i in ents]
+    if any(core.is_past(e, cap(e)) for e in ends):
+        return False
+    limit = cap(ends[0]) if ends else None
+    return limit is None or not rel.get("chapter") or rel["chapter"] <= limit
 
 
 # --------------------------------------------------------------------------
@@ -79,20 +95,23 @@ def cmd_list(args):
     if not ents:
         print("No entities yet. Add one with: python syl.py new \"Name\"")
         return
-    cap = spoiler_cap(args)
+    cap = shield(args)
+    shown = reached(ents, cap)
     print(f"{'ID':<16} {'Name':<22} {'Type':<10} {'Facts':>5}  Book")
     print("-" * 78)
-    for e in sorted(ents, key=lambda e: e["name"].lower()):
-        n = len(core.visible_facts(e, cap))
+    for e in sorted(shown, key=lambda e: e["name"].lower()):
+        n = len(core.visible_facts(e, cap(e)))
         print(f"{e['id']:<16} {e['name'][:22]:<22} {e['type']:<10} {n:>5}  {e.get('book') or '-'}")
-    if cap is not None:
-        print(f"\n(Spoiler shield: showing facts up to chapter {cap})")
+    hidden = len(ents) - len(shown)
+    if hidden:
+        print(f"\n(Spoiler shield: {hidden} more first {'appears' if hidden == 1 else 'appear'} past your chapter)")
 
 
 def cmd_show(args):
     e = require(args.entity)
-    cap = spoiler_cap(args)
-    ext, lore = e["external_data"], e["ai_lore_enhancement"]
+    cap_of = shield(args)
+    cap = cap_of(e)
+    ext, lore = e["external_data"], core.visible_lore(e, cap)
     print(f"{e['name']}  [{e['type']}]  id={e['id']}")
     if e.get("book"):
         print(f"Book: {e['book']}  |  first seen: chapter {e['discovery_chapter']}")
@@ -109,6 +128,8 @@ def cmd_show(args):
             print(f"  Tags: {', '.join(lore['lore_tags'])}")
         print(f"  (written by {lore['model']} from facts up to ch {lore['spoiler_limit_chapter']})")
         print()
+    elif e["ai_lore_enhancement"]["biography"]:
+        print(f"Lore: hidden, it was written from notes past chapter {cap}.\n")
     facts = core.visible_facts(e, cap)
     hidden = len(e["user_captured_facts"]) - len(facts)
     print(f"Facts ({len(facts)}):")
@@ -117,7 +138,7 @@ def cmd_show(args):
     if hidden:
         print(f"  ...{hidden} more hidden by the spoiler shield (chapter {cap}). Use --all-chapters to see them.")
     ents = {x["id"]: x for x in core.load_all_entities()}
-    rels = [r for r in core.load_relationships() if e["id"] in (r["source"], r["target"])]
+    rels = [r for r in core.load_relationships() if e["id"] in (r["source"], r["target"]) and link_visible(r, ents, cap_of)]
     if rels:
         print("\nConnections:")
         for r in rels:
@@ -125,25 +146,25 @@ def cmd_show(args):
                 print(f"  {r['type']} -> {ents.get(r['target'], {}).get('name', r['target'])}")
             else:
                 print(f"  {ents.get(r['source'], {}).get('name', r['source'])} is {r['type']} of {e['name']}")
-    m = core.mentions(e, list(ents.values()), cap)
+    m = core.mentions(e, reached(list(ents.values()), cap_of), cap)
     if m:
         print(f"\nMentioned in facts: {', '.join(x['name'] for x in m)}")
 
 
 def cmd_search(args):
     q = args.query.lower()
-    cap = spoiler_cap(args)
+    cap = shield(args)
     hits = []
-    for e in core.load_all_entities():
+    for e in reached(core.load_all_entities(), cap):
         where = []
         if q in e["name"].lower() or any(q in a.lower() for a in e["external_data"]["aliases"]):
             where.append("name")
         if q in e["external_data"]["description"].lower():
             where.append("wikidata")
-        for f in core.visible_facts(e, cap):
+        for f in core.visible_facts(e, cap(e)):
             if q in f["text"].lower():
                 where.append(f"ch {f['chapter']}: {f['text']}")
-        if q in " ".join(e["ai_lore_enhancement"]["lore_tags"]).lower():
+        if q in " ".join(core.visible_lore(e, cap(e))["lore_tags"]).lower():
             where.append("tag")
         if where:
             hits.append((e, where))
@@ -168,8 +189,8 @@ def cmd_stats(args):
     print(f"Linked to Wikidata: {sum(1 for e in ents if e['external_data']['wikidata_id'])}")
     if facts:
         print(f"Chapters covered: {len({f['chapter'] for f in facts})} (up to {max(f['chapter'] for f in facts)})")
-    print(f"Reading: {s.get('current_book') or '-'}   Spoiler shield: "
-          f"{'chapter ' + str(s['spoiler_chapter']) if s.get('spoiler_chapter') else 'off'}")
+    cap = core.cap_for({"book": s.get("current_book")}, s)
+    print(f"Reading: {s.get('current_book') or '-'}   Spoiler shield: {f'chapter {cap}' if cap is not None else 'off'}")
 
 
 # --------------------------------------------------------------------------
@@ -344,7 +365,8 @@ def cmd_unlink(args):
 
 def cmd_links(args):
     ents = {e["id"]: e for e in core.load_all_entities()}
-    rels = core.load_relationships()
+    cap = shield(args)
+    rels = [r for r in core.load_relationships() if link_visible(r, ents, cap)]
     if args.entity:
         eid = require(args.entity)["id"]
         rels = [r for r in rels if eid in (r["source"], r["target"])]
@@ -361,7 +383,8 @@ def cmd_links(args):
 
 def cmd_mentions(args):
     e = require(args.entity)
-    found = core.mentions(e, core.load_all_entities(), spoiler_cap(args))
+    cap = shield(args)
+    found = core.mentions(e, reached(core.load_all_entities(), cap), cap(e))
     print(", ".join(x["name"] for x in found) if found else "No other entities are named in its facts.")
 
 
@@ -369,9 +392,7 @@ def cmd_resolve(args):
     text = args.text
     ents = sorted(core.load_all_entities(), key=lambda e: -len(e["name"]))
     for e in ents:
-        for n in [e["name"]] + e["external_data"]["aliases"] + [e["name"].split()[0]]:
-            if len(n) < 3:
-                continue
+        for n in core.mention_names(e):
             pat = r"(?<!\[\[)\b" + re.escape(n) + r"\b(?![^\[]*\]\])"
             if re.search(pat, text, re.IGNORECASE):
                 text = re.sub(pat, lambda m: f"[[{e['id']}|{m.group(0)}]]", text, count=1, flags=re.IGNORECASE)
@@ -399,9 +420,10 @@ def cmd_ai_check(args):
 
 def cmd_lore(args):
     import syl_ai as ai
-    targets = core.load_all_entities() if args.all else [require(args.entity)]
-    cap = spoiler_cap(args)
+    cap_of = shield(args)
+    targets = reached(core.load_all_entities(), cap_of) if args.all else [require(args.entity)]
     for e in targets:
+        cap = cap_of(e)
         if not core.visible_facts(e, cap):
             print(f"Skipping {e['name']}: no facts yet.")
             continue
@@ -425,6 +447,12 @@ def cmd_settings(args):
         s["current_book"] = args.book or None
     if args.chapter is not None:
         s["spoiler_chapter"] = args.chapter if args.chapter > 0 else None
+        # The current book keeps its own chapter, the same one the app shows.
+        books = core.load_books()
+        for b in books:
+            if core.book_key(b["title"]) == core.book_key(s["current_book"]):
+                b["chapter"], b["updated_at"] = s["spoiler_chapter"], core.now_iso()
+                core.save_books(books)
     if args.lm_url:
         s["lm_studio_url"] = args.lm_url.rstrip("/")
     if args.model is not None:
@@ -491,7 +519,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("unlink", help="remove a connection")
     sp.add_argument("source"); sp.add_argument("target"); sp.add_argument("--type"); sp.set_defaults(fn=cmd_unlink)
     sp = sub.add_parser("links", help="list connections"); sp.add_argument("entity", nargs="?")
-    sp.set_defaults(fn=cmd_links)
+    spoiler_opts(sp); sp.set_defaults(fn=cmd_links)
     sp = sub.add_parser("mentions", help="entities named in this one's facts"); sp.add_argument("entity")
     spoiler_opts(sp); sp.set_defaults(fn=cmd_mentions)
     sp = sub.add_parser("resolve", help="add [[links]] to a piece of text"); sp.add_argument("text")

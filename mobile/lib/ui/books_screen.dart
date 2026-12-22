@@ -421,7 +421,7 @@ class _BookSheetState extends State<_BookSheet> {
       context: context,
       builder: (d) => AlertDialog(
         title: Text('Remove ${widget.book.title}?'),
-        content: const Text('Its entries stay in your library.'),
+        content: const Text('Its entries stay in your library, still hidden past the chapter you reached. Its reading days go.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Keep')),
           TextButton(onPressed: () => Navigator.pop(d, true), child: Text('Remove', style: TextStyle(color: Syl.danger))),

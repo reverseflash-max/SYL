@@ -10,6 +10,11 @@
 include: package:flutter_lints/flutter.yaml
 
 analyzer:
+  errors:
+    # Flutter 3.47 deprecated package:flutter/material.dart itself (it moves to
+    # package:material_ui). `flutter analyze` fails the build on any notice, so
+    # every screen would stop the APK. Remove this once SYL has moved over.
+    deprecated_member_use: ignore
   exclude:
     - build/**
     - android/**

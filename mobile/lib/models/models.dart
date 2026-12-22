@@ -57,10 +57,22 @@ String slugify(String name) {
       .replaceAll(RegExp(r'[ìíîï]'), 'i')
       .replaceAll(RegExp(r'[òóôõö]'), 'o')
       .replaceAll(RegExp(r'[ùúûü]'), 'u')
+      .replaceAll(RegExp(r'[ýÿ]'), 'y')
+      .replaceAll('ç', 'c')
+      .replaceAll('ñ', 'n')
       .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
       .replaceAll(RegExp(r'^-+|-+$'), '');
   return s.isEmpty ? 'entity' : s;
 }
+
+/// First words that don't identify anyone: "The One Ring" must not match every
+/// "the", nor "Lord Ruler" every lord. Same list as syl_core.TITLE_WORDS.
+const kTitleWords = {
+  'the', 'lord', 'lady', 'king', 'queen', 'prince', 'princess', 'sir', 'ser', 'dame', 'master', 'mistress',
+  'captain', 'commander', 'general', 'emperor', 'empress', 'duke', 'duchess', 'count', 'countess', 'baron',
+  'father', 'mother', 'brother', 'sister', 'uncle', 'aunt', 'old', 'young', 'great', 'high', 'doctor',
+  'mount', 'house', 'black', 'white', 'red', 'grey', 'green', 'blue',
+};
 
 bool isQid(String? v) => v != null && RegExp(r'^Q\d+$').hasMatch(v.trim());
 
@@ -335,7 +347,36 @@ class Entity {
   List<Fact> visibleFacts(int? cap) => cap == null ? facts : facts.where((f) => f.chapter <= cap).toList();
 
   /// Every name this entity is known by (for finding mentions in facts).
-  List<String> get names => [name, name.split(' ').first, ...external.aliases].where((n) => n.length >= 3).toList();
+  /// People also go by their first name ("Samwise"), but a place or thing
+  /// doesn't: "Minas" could be Tirith or Morgul.
+  List<String> get names {
+    final first = name.split(' ').first;
+    final byFirst = (type == 'Character' || type == 'Other') && !kTitleWords.contains(first.toLowerCase());
+    return {name, if (byFirst) first, ...external.aliases}.where((n) => n.trim().length >= 3).toList();
+  }
+
+  /// Finds any of [names] as a whole word. `\b` only knows English letters, so
+  /// it would miss "Éowyn" and "Manwë"; this checks for letters in any language.
+  RegExp? get mentionPattern {
+    final all = names;
+    if (all.isEmpty) return null;
+    return RegExp('(?<![\\p{L}\\p{M}\\p{N}_])(?:${all.map(RegExp.escape).join('|')})(?![\\p{L}\\p{M}\\p{N}_])',
+        caseSensitive: false, unicode: true);
+  }
+
+  /// Whether this entry first appears after chapter [cap], so even its name
+  /// would be a spoiler.
+  bool isPast(int? cap) => cap != null && discoveryChapter > cap;
+
+  /// The AI lore, if the reader is allowed to see it with the shield at [cap]:
+  /// lore written from later chapters stays hidden (you moved back, or it was
+  /// written on the PC). Older lore with no chapter noted counts as written
+  /// from every fact.
+  Lore visibleLore(int? cap) {
+    if (cap == null || lore.isEmpty && lore.tags.isEmpty) return lore;
+    final from = lore.spoilerLimitChapter ?? facts.fold<int>(0, (m, f) => f.chapter > m ? f.chapter : m);
+    return from > cap ? const Lore() : lore;
+  }
 
   String get initial => name.isEmpty ? '?' : String.fromCharCode(name.runes.first).toUpperCase();
 }
@@ -630,6 +671,10 @@ class AppSettings {
   /// 'system' (follow the phone), 'light' or 'dark'.
   final String appearance;
 
+  /// Books you removed whose entries are still here: lowercase title to the
+  /// chapter you'd reached, so their spoiler shield stays up.
+  final Map<String, int?> removedBooks;
+
   /// How many books you mean to finish this year, if you set a goal.
   final int? readingGoal;
 
@@ -642,6 +687,7 @@ class AppSettings {
     this.syncCode = '',
     this.appearance = 'system',
     this.readingGoal,
+    this.removedBooks = const {},
   });
 
   factory AppSettings.fromJson(Map<String, dynamic> j) => AppSettings(
@@ -653,6 +699,12 @@ class AppSettings {
         syncCode: _str(j, ['sync_code']),
         appearance: _str(j, ['appearance'], 'system'),
         readingGoal: j['reading_goal'] is num && (j['reading_goal'] as num) > 0 ? (j['reading_goal'] as num).toInt() : null,
+        removedBooks: j['removed_books'] is Map
+            ? {
+                for (final e in (j['removed_books'] as Map).entries)
+                  e.key.toString(): e.value == null ? null : parseChapter(e.value),
+              }
+            : const {},
       );
 
   Map<String, dynamic> toJson() => {
@@ -664,6 +716,7 @@ class AppSettings {
         'sync_code': syncCode,
         'appearance': appearance,
         'reading_goal': readingGoal,
+        'removed_books': removedBooks,
       };
 
   AppSettings copyWith({
@@ -678,6 +731,7 @@ class AppSettings {
     String? appearance,
     int? readingGoal,
     bool clearGoal = false,
+    Map<String, int?>? removedBooks,
   }) =>
       AppSettings(
         currentBook: clearBook ? null : (currentBook ?? this.currentBook),
@@ -688,5 +742,6 @@ class AppSettings {
         syncCode: syncCode ?? this.syncCode,
         appearance: appearance ?? this.appearance,
         readingGoal: clearGoal ? null : (readingGoal ?? this.readingGoal),
+        removedBooks: removedBooks ?? this.removedBooks,
       );
 }

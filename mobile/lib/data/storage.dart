@@ -26,6 +26,14 @@ class SylStorage {
 
   static const String windowsProjectData = r'C:\Users\V\SYL_Project\data';
 
+  /// Opens the library in [dir] (tests).
+  static Future<SylStorage> openAt(Directory dir) async {
+    final s = SylStorage._(dir);
+    await s._entitiesDir.create(recursive: true);
+    await s._migrateLooseFiles();
+    return s;
+  }
+
   static Future<SylStorage> open() async {
     final env = Platform.environment['SYL_DATA_DIR'];
     Directory dir;
@@ -37,10 +45,7 @@ class SylStorage {
       final docs = await getApplicationDocumentsDirectory();
       dir = Directory('${docs.path}${Platform.pathSeparator}syl_data');
     }
-    final s = SylStorage._(dir);
-    await s._entitiesDir.create(recursive: true);
-    await s._migrateLooseFiles();
-    return s;
+    return openAt(dir);
   }
 
   Directory get _entitiesDir => Directory(_join(root.path, 'entities'));
@@ -70,10 +75,8 @@ class SylStorage {
       try {
         final j = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
         out.add(Entity.fromJson(j, fallbackId: id));
-      } catch (e) {
-        // One bad file shouldn't hide the whole library.
-        // ignore: avoid_print
-        print('SYL: could not read ${f.path}: $e');
+      } catch (_) {
+        await _setAside(f); // one bad file shouldn't hide the whole library
       }
     }
     out.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
@@ -84,9 +87,11 @@ class SylStorage {
     await _writeJson(_entityFile(e.id), e.toJson());
   }
 
-  Future<void> deleteEntity(String id) async {
+  Future<void> deleteEntity(String id) {
     final f = _entityFile(id);
-    if (await f.exists()) await f.delete();
+    return _queued(() async {
+      if (await f.exists()) await f.delete();
+    });
   }
 
   bool entityExists(String id) => _entityFile(id).existsSync();
@@ -103,6 +108,7 @@ class SylStorage {
           .where((r) => r.source.isNotEmpty && r.target.isNotEmpty)
           .toList();
     } catch (_) {
+      await _setAside(_relationshipsFile);
       return [];
     }
   }
@@ -122,6 +128,7 @@ class SylStorage {
     try {
       return AppSettings.fromJson(jsonDecode(await _settingsFile.readAsString()) as Map<String, dynamic>);
     } catch (_) {
+      await _setAside(_settingsFile);
       return const AppSettings();
     }
   }
@@ -137,6 +144,7 @@ class SylStorage {
       final list = jsonDecode(await _booksFile.readAsString()) as List;
       return list.whereType<Map<String, dynamic>>().map(Book.fromJson).where((b) => b.title.isNotEmpty).toList();
     } catch (_) {
+      await _setAside(_booksFile);
       return null;
     }
   }
@@ -172,6 +180,7 @@ class SylStorage {
     try {
       return DeletedLog.fromJson(jsonDecode(await _deletedFile.readAsString()) as Map<String, dynamic>);
     } catch (_) {
+      await _setAside(_deletedFile);
       return DeletedLog();
     }
   }
@@ -181,21 +190,11 @@ class SylStorage {
   // ---- sync -----------------------------------------------------------------
 
   /// Replace the library with what the PC sent back after a sync. The
-  /// previous copy is kept in data/_sync_backup/ until the next sync.
-  Future<void> replaceLibrary(List<Entity> entities, List<Relationship> rels, DeletedLog deleted, {List<Book>? books}) async {
-    final backup = Directory(_join(root.path, '_sync_backup'));
-    if (await backup.exists()) await backup.delete(recursive: true);
-    final backupEntities = Directory(_join(backup.path, 'entities'));
-    await backupEntities.create(recursive: true);
-    await for (final f in _entitiesDir.list()) {
-      if (f is File && f.path.endsWith('.json')) {
-        await f.copy(_join(backupEntities.path, f.uri.pathSegments.last));
-      }
-    }
-    for (final f in [_relationshipsFile, _deletedFile, _booksFile]) {
-      if (await f.exists()) await f.copy(_join(backup.path, f.uri.pathSegments.last));
-    }
-
+  /// previous copy is kept in data/_sync_backup/ until the next sync
+  /// ([backup] false leaves that copy as it is).
+  Future<void> replaceLibrary(List<Entity> entities, List<Relationship> rels, DeletedLog deleted,
+      {List<Book>? books, bool backup = true}) async {
+    if (backup) await _backUp();
     final keep = <String>{};
     for (final e in entities) {
       await saveEntity(e);
@@ -211,13 +210,58 @@ class SylStorage {
     if (books != null) await saveBooks(books);
   }
 
+  Future<void> _backUp() async {
+    final backup = Directory(_join(root.path, '_sync_backup'));
+    if (await backup.exists()) await backup.delete(recursive: true);
+    final backupEntities = Directory(_join(backup.path, 'entities'));
+    await backupEntities.create(recursive: true);
+    await for (final f in _entitiesDir.list()) {
+      if (f is File && f.path.endsWith('.json')) {
+        await f.copy(_join(backupEntities.path, f.uri.pathSegments.last));
+      }
+    }
+    for (final f in [_relationshipsFile, _deletedFile, _booksFile]) {
+      if (await f.exists()) await f.copy(_join(backup.path, f.uri.pathSegments.last));
+    }
+  }
+
   // ---- helpers ------------------------------------------------------------
 
-  Future<void> _writeJson(File f, Object data) async {
-    await f.parent.create(recursive: true);
-    final tmp = File('${f.path}.tmp');
-    await tmp.writeAsString(const JsonEncoder.withIndent('  ').convert(data));
-    await tmp.rename(f.path);
+  /// Files that couldn't be read when the library was opened, by name.
+  final List<String> unreadable = [];
+
+  /// Renames a file SYL can't read, so the next save doesn't write over it
+  /// and whatever is in it can still be recovered.
+  Future<void> _setAside(File f) async {
+    unreadable.add(f.uri.pathSegments.last);
+    try {
+      await f.rename('${f.path}.unreadable-${DateTime.now().millisecondsSinceEpoch}');
+    } catch (_) {
+      // leave it where it is
+    }
+  }
+
+  Future<void> _lastWrite = Future.value();
+
+  /// Runs disk changes one at a time, in the order they were asked for. Two
+  /// quick taps would otherwise write the same file at once.
+  Future<void> _queued(Future<void> Function() change) {
+    final done = _lastWrite.then((_) => change());
+    _lastWrite = done.catchError((_) {}); // a failed save is reported to its caller, not to the next one
+    return done;
+  }
+
+  /// Completes once every change asked for so far is on disk.
+  Future<void> settled() => _lastWrite;
+
+  Future<void> _writeJson(File f, Object data) {
+    final text = const JsonEncoder.withIndent('  ').convert(data); // as it is now, not when its turn comes
+    return _queued(() async {
+      await f.parent.create(recursive: true);
+      final tmp = File('${f.path}.tmp');
+      await tmp.writeAsString(text, flush: true);
+      await tmp.rename(f.path);
+    });
   }
 
   /// Files the first app version wrote straight into data/ (e.g. "Frodo Baggins.json")

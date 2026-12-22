@@ -155,6 +155,7 @@ class Syl {
       snackBarTheme: SnackBarThemeData(
         backgroundColor: inverse,
         contentTextStyle: text.bodyMedium?.copyWith(color: onInverse),
+        actionTextColor: accent,
         behavior: SnackBarBehavior.floating,
         shape: const StadiumBorder(),
         // float above the pill navigation bar

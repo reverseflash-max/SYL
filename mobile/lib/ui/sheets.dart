@@ -120,7 +120,7 @@ class _QuickAddSheetState extends State<_QuickAddSheet> {
             if (_name.text.trim().isNotEmpty) ...[
               const SizedBox(height: 8),
               Wrap(spacing: 8, runSpacing: 8, children: [
-                for (final e in store.entities
+                for (final e in store.visibleEntities
                     .where((e) => e.name.toLowerCase().contains(_name.text.trim().toLowerCase()))
                     .take(5))
                   FilterPill(label: e.name, dot: Syl.typeDot(e.type), selected: false, onTap: () {
@@ -302,7 +302,7 @@ class _LinkSheetState extends State<_LinkSheet> {
     final store = context.watch<LibraryStore>();
     final book = widget.source.book;
     // Only entries from the same book (all of them if this one has no book).
-    final others = store.entities
+    final others = store.visibleEntities
         .where((e) => e.id != widget.source.id && (book == null || sameTitle(e.book, book)))
         .toList();
     return Padding(
@@ -469,7 +469,8 @@ class _EditSheetState extends State<_EditSheet> {
             onPressed: () async {
               final name = _name.text.trim();
               if (name.isEmpty) return;
-              await store.updateEntity(widget.entity.copyWith(
+              // The entry as it is now: lore may have arrived while this was open.
+              await store.updateEntity((store.byId(widget.entity.id) ?? widget.entity).copyWith(
                 name: name,
                 type: _type,
                 book: _book,

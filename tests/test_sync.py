@@ -155,7 +155,7 @@ class BookMergeTests(unittest.TestCase):
 
 class CoreTombstoneTests(unittest.TestCase):
     def setUp(self):
-        for f in Path(_TMP.name).rglob("*.json"):
+        for f in core.DATA_DIR.rglob("*.json"):
             f.unlink()
 
     def test_deletes_are_recorded(self):
@@ -183,7 +183,7 @@ class ServerTests(unittest.TestCase):
         cls.httpd.server_close()
 
     def setUp(self):
-        for f in Path(_TMP.name).rglob("*.json"):
+        for f in core.DATA_DIR.rglob("*.json"):
             f.unlink()
 
     def call(self, path, body=None, code="123456"):

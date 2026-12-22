@@ -198,7 +198,9 @@ class _LoreCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final lore = entity.lore;
+    final store = context.read<LibraryStore>();
+    final lore = store.loreFor(entity);
+    final hidden = lore.isEmpty && !entity.lore.isEmpty;
     final button = SizedBox(
       height: 48,
       child: FilledButton(
@@ -206,7 +208,7 @@ class _LoreCard extends StatelessWidget {
         onPressed: busy || factCount == 0 ? null : () => _generate(context),
         child: busy
             ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-            : Text(lore.isEmpty ? 'Write' : 'Rewrite'),
+            : Text(entity.lore.isEmpty ? 'Write' : 'Rewrite'),
       ),
     );
     return Container(
@@ -223,11 +225,13 @@ class _LoreCard extends StatelessWidget {
           const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(lore.isEmpty ? 'No biography yet' : 'Lore',
+              Text(hidden ? 'Lore from later chapters' : lore.isEmpty ? 'No biography yet' : 'Lore',
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Syl.onInverse)),
               Text(
                 busy
                     ? 'Your PC is writing...'
+                    : hidden
+                    ? 'Hidden: it was written from notes past ch. ${store.capFor(entity)}'
                     : lore.isEmpty
                         ? (factCount == 0 ? 'Add a fact, then your PC can write one' : 'Your PC can write one from your facts')
                         : 'From facts up to ch. ${lore.spoilerLimitChapter ?? '?'} · ${lore.model ?? 'local model'}',

@@ -64,15 +64,16 @@ class _MapScreenState extends State<MapScreen> {
       _book = choices.contains(current) || choices.isEmpty ? current : choices.first;
       _bookInit = true;
     }
-    final ents = store.entities.where((e) => _book == null ? e.book == null : sameTitle(e.book, _book)).toList();
+    // Entries past your chapter aren't on the map: a name can be a spoiler too.
+    final inBook = store.entities.where((e) => _book == null ? e.book == null : sameTitle(e.book, _book)).toList();
+    final ents = inBook.where((e) => !store.isHidden(e)).toList();
     final ids = {for (final e in ents) e.id};
 
     // edges
     final edges = <_Edge>[];
     for (final r in store.relationships) {
       if (!ids.contains(r.source) || !ids.contains(r.target)) continue;
-      final shield = store.chapterFor(_book);
-      if (shield != null && r.chapter != null && r.chapter! > shield) continue;
+      if (!store.linkVisible(r)) continue;
       edges.add(_Edge(r.source, r.target, r.type, false));
     }
     for (final e in ents) {
@@ -93,7 +94,9 @@ class _MapScreenState extends State<MapScreen> {
     final cap = store.chapterFor(_book);
     final below = cap == null
         ? 0
-        : store.relationships.where((r) => ids.contains(r.source) && ids.contains(r.target) && (r.chapter ?? 0) > cap).length;
+        : store.relationships
+            .where((r) => inBook.any((e) => e.id == r.source) && inBook.any((e) => e.id == r.target) && !store.linkVisible(r))
+            .length;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
@@ -131,7 +134,9 @@ class _MapScreenState extends State<MapScreen> {
               ),
               Expanded(
                 child: ents.isEmpty
-                    ? const Center(child: Text('Nothing to map yet.', style: TextStyle(color: _Sky.muted)))
+                    ? Center(
+                        child: Text(inBook.isEmpty ? 'Nothing to map yet.' : 'Everything here is still below the horizon.',
+                            style: const TextStyle(color: _Sky.muted)))
                     : LayoutBuilder(builder: (context, box) {
                         return _Graph(
                           size: box.biggest,
@@ -453,11 +458,14 @@ class _GraphState extends State<_Graph> with TickerProviderStateMixin {
               padding: const EdgeInsets.fromLTRB(18, 8, 18, 0),
               decoration: const BoxDecoration(border: Border(top: BorderSide(color: _Sky.faint))),
               child: Row(children: [
-                Text('Horizon · ch. ${widget.chapter}', style: const TextStyle(fontSize: 12, color: _Sky.muted)),
-                const Spacer(),
+                Expanded(
+                  child: Text('Horizon · ch. ${widget.chapter}', style: const TextStyle(fontSize: 12, color: _Sky.muted)),
+                ),
                 if (widget.below > 0)
-                  Text('${widget.below} ${widget.below == 1 ? 'link' : 'links'} still below',
-                      style: const TextStyle(fontSize: 12, color: _Sky.muted)),
+                  Flexible(
+                    child: Text('${widget.below} ${widget.below == 1 ? 'link' : 'links'} still below',
+                        textAlign: TextAlign.end, style: const TextStyle(fontSize: 12, color: _Sky.muted)),
+                  ),
               ]),
             ),
           ),
