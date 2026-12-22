@@ -82,6 +82,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
       ));
   }
 
+  /// The last chapter: the book is finished, with a way back.
+  Future<void> _finishBook(LibraryStore store, Book book) async {
+    final before = await store.finishBook(book);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text('You finished ${book.title}. Rate it in Books.'),
+        action: SnackBarAction(label: 'Undo', onPressed: () => store.updateBook(before)),
+      ));
+  }
+
   /// Pick which of your books the Library shows.
   Future<void> _pickBook(LibraryStore store) => showModalBottomSheet<void>(
         context: context,
@@ -116,21 +128,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final cap = store.spoilerChapter;
     final chapterName = cap == null ? null : store.currentBook?.chapterName(cap);
     bool inBook(Entity e) => book == null || e.book == null || sameTitle(e.book, book);
-    // Each entry is shielded by its own book's chapter.
-    bool pastBookmark(Entity e) {
-      final c = store.capFor(e);
-      return c != null && e.discoveryChapter > c;
-    }
-
     // Search looks through every book; browsing shows the current one.
     final searching = _query.text.trim().isNotEmpty;
     final items = store
         .search(_query.text, type: _type)
-        .where((e) => (searching || inBook(e)) && !pastBookmark(e))
+        .where((e) => (searching || inBook(e)) && !store.isHidden(e))
         .toList();
 
     final bookEntities = store.entities.where(inBook).toList();
-    final shown = bookEntities.where((e) => !pastBookmark(e)).toList();
+    final shown = bookEntities.where((e) => !store.isHidden(e)).toList();
     final hiddenEntries = bookEntities.length - shown.length;
     final hiddenFacts = shown.fold(0, (n, e) => n + e.facts.length - e.visibleFacts(store.capFor(e)).length);
     final newTonight = cap == null ? 0 : shown.where((e) => e.visibleFacts(cap).any((f) => f.chapter == cap)).length;
@@ -220,7 +226,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         chapter: cap,
                         chapterName: chapterName,
                         newTonight: newTonight,
-                        onFinished: cap == null || book == null ? widget.onOpenReading : () => _finishChapter(store, book, cap),
+                        isLast: cap != null && cap >= (store.currentBook?.totalChapters ?? cap + 1),
+                        action: switch (store.currentBook) {
+                          final b? when b.status == 'finished' => ('Pick your next book', () => _pickBook(store)),
+                          final b? when cap != null && b.totalChapters != null && cap >= b.totalChapters! => (
+                              'I finished the book',
+                              () => _finishBook(store, b),
+                            ),
+                          final b? when cap != null => ('I finished ch. $cap', () => _finishChapter(store, b.title, cap)),
+                          _ => ('Set my chapter', widget.onOpenReading),
+                        },
                       ),
                     SizedBox(
                       height: 48,
@@ -247,6 +262,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         if (store.error != null)
                           Padding(padding: const EdgeInsets.all(16), child: Text(store.error!))
                         else ...[
+                          if (store.notice != null)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 14),
+                              child: Text(store.notice!, style: const TextStyle(fontSize: 13.5, height: 1.35, color: _Night.muted)),
+                            ),
                           if (items.isEmpty) _EmptyState(filtered: searching || _type != null),
                           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Expanded(child: Column(children: left)),
@@ -272,11 +292,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
 /// The hero: "ch. 12" big, the moons of the last few chapters, a hillside
 /// with a lit tower window, and the button that moves you on a chapter.
 class _Sky extends StatelessWidget {
-  const _Sky({required this.chapter, this.chapterName, required this.newTonight, required this.onFinished});
+  const _Sky({required this.chapter, this.chapterName, required this.newTonight, this.isLast = false, required this.action});
   final int? chapter;
   final String? chapterName;
   final int newTonight;
-  final VoidCallback onFinished;
+  final bool isLast;
+
+  /// The button: what it says and does.
+  final (String, VoidCallback) action;
 
   @override
   Widget build(BuildContext context) {
@@ -328,7 +351,7 @@ class _Sky extends StatelessWidget {
               child: FadeTransition(opacity: animation, child: child),
             ),
           ),
-          child: _Moons(key: ValueKey(cap), chapter: cap),
+          child: _Moons(key: ValueKey(cap), chapter: cap, isLast: isLast),
         ),
       const SizedBox(height: 150, child: CustomPaint(painter: _HillsPainter())),
       Transform.translate(
@@ -339,8 +362,8 @@ class _Sky extends StatelessWidget {
             height: 52,
             child: FilledButton(
               style: FilledButton.styleFrom(backgroundColor: Syl.accent, foregroundColor: Syl.onAccent),
-              onPressed: onFinished,
-              child: Text(cap == null ? 'Set my chapter' : 'I finished ch. $cap'),
+              onPressed: action.$2,
+              child: Text(action.$1),
             ),
           ),
         ),
@@ -351,8 +374,11 @@ class _Sky extends StatelessWidget {
 
 /// The last few chapters as full moons, yours in gold, the next one still dark.
 class _Moons extends StatelessWidget {
-  const _Moons({super.key, required this.chapter});
+  const _Moons({super.key, required this.chapter, this.isLast = false});
   final int chapter;
+
+  /// No dark moon after the book's last chapter.
+  final bool isLast;
 
   @override
   Widget build(BuildContext context) {
@@ -360,7 +386,7 @@ class _Moons extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(22, 18, 22, 0),
       child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        for (var c = first; c <= chapter + 1; c++)
+        for (var c = first; c <= (isLast ? chapter : chapter + 1); c++)
           Column(children: [
             Container(
               width: 22,
@@ -532,11 +558,13 @@ class _Bubble extends StatelessWidget {
     final cap = context.watch<LibraryStore>().capFor(e);
     final facts = e.visibleFacts(cap).toList()..sort((a, b) => a.chapter.compareTo(b.chapter));
     final isNew = cap != null && facts.isNotEmpty && facts.last.chapter == cap;
-    final preview = e.lore.description.isNotEmpty
-        ? e.lore.description
+    final store = context.read<LibraryStore>();
+    final lore = store.loreFor(e);
+    final preview = lore.description.isNotEmpty
+        ? lore.description
         : facts.isNotEmpty
             ? facts.reversed.take(3).map((f) => f.text).join('. ')
-            : (e.external.description.isNotEmpty ? e.external.description : 'Nothing noted yet.');
+            : (e.external.description.isNotEmpty && store.wikidataIsSafe(e) ? e.external.description : 'Nothing noted yet.');
     final chapters = facts.isEmpty
         ? null
         : facts.first.chapter == facts.last.chapter
@@ -585,7 +613,7 @@ class _Bubble extends StatelessWidget {
                     child: Text(chapters,
                         maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: _Night.ink)),
                   ),
-                if (!e.lore.isEmpty) ...[
+                if (!lore.isEmpty) ...[
                   const SizedBox(width: 6),
                   const Icon(Icons.auto_awesome, size: 14, color: _Night.ink, semanticLabel: 'Has AI lore'),
                 ],

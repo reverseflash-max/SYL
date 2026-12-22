@@ -24,7 +24,11 @@ On Windows the app uses `C:\Users\V\SYL_Project\data` directly, so the app and C
 
 ## The spoiler shield
 
-Set your book and the chapter you've reached (the app's Reading tab, or `python syl.py settings --chapter 7`). Facts and links from later chapters are then hidden in every view and are never sent to the AI.
+Set your book and the chapter you've reached (the app's Books tab, or `python syl.py settings --chapter 7`). Facts and links from later chapters are then hidden in every view and are never sent to the AI. So are entries that first appear later (the app counts them but never names them) and AI lore that was written from later chapters.
+
+Each book has its own chapter, and the PC commands use the same one as the app. For a book with no chapter set, they fall back to the general one from `settings`. Add `--all-chapters` to a command to look past the shield. Removing a book from the app keeps its entries and their shield.
+
+Wikidata's description and other names cover the whole story, so an entry keeps them behind a tap until you mark its book finished. Until then, search only finds an entry by another name if you type all of it.
 
 ## Reading log
 

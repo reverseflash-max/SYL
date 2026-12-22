@@ -21,9 +21,11 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:mobile/models/models.dart';
 import 'package:mobile/state/library_store.dart';
 import 'package:mobile/theme/syl_theme.dart';
 import 'package:mobile/ui/books_screen.dart';
+import 'package:mobile/ui/entity_screen.dart';
 import 'package:mobile/ui/home_shell.dart';
 import 'package:mobile/ui/new_entity_screen.dart';
 import 'package:mobile/ui/stats_screen.dart';
@@ -55,11 +57,19 @@ Future<void> _tapNav(WidgetTester t, IconData icon) async {
   await t.pumpAndSettle();
 }
 
+Future<void> _openAragorn(WidgetTester t) async {
+  // On a small phone the bubble starts out under the floating bar.
+  await t.drag(find.byType(Scrollable).first, const Offset(0, -250));
+  await t.pumpAndSettle();
+  await t.tap(find.text('Aragorn').first);
+  await t.pumpAndSettle();
+  expect(find.byType(EntityScreen), findsOneWidget);
+}
+
 final scenarios = <Scenario>[
   Scenario('1-library', (t) async {}),
   Scenario('2-entry', (t) async {
-    await t.tap(find.text('Aragorn').first);
-    await t.pumpAndSettle();
+    await _openAragorn(t);
   }),
   Scenario('3-map', (t) => _tapNav(t, Icons.hub_outlined)),
   Scenario('4-books', (t) => _tapNav(t, Icons.menu_book_outlined)),
@@ -132,6 +142,24 @@ final scenarios = <Scenario>[
     await t.scrollUntilVisible(find.text('October 2026'), 300, scrollable: find.byType(Scrollable).first);
     await t.drag(find.byType(Scrollable).first, const Offset(0, -500));
     await t.pumpAndSettle();
+  }),
+  Scenario('15-finished-book', (t) async {
+    await t.tap(find.text('I finished the book'));
+    await t.pumpAndSettle();
+  }, store: () {
+    final store = sampleLibrary();
+    store.setChapter('The Lord of the Rings', 22);
+    return store;
+  }),
+  Scenario('16-hidden-lore', (t) async {
+    await _openAragorn(t);
+    await t.scrollUntilVisible(find.text('Lore from later chapters'), 200, scrollable: find.byType(Scrollable).first);
+    await t.pumpAndSettle();
+  }, store: () {
+    final store = sampleLibrary();
+    store.updateEntity(store.byName('Aragorn')!.copyWith(
+        lore: const Lore(description: 'A secret', biography: 'A secret', spoilerLimitChapter: 20)));
+    return store;
   }),
 ];
 

@@ -123,16 +123,25 @@ def build_prompt(entity: dict, facts: list[dict], related: list[str]) -> str:
     return "\n".join(lines)
 
 
-def generate_lore(entity: dict, *, settings: dict | None = None,
-                  spoiler_chapter: int | None = None) -> dict:
-    """Return a new ai_lore_enhancement dict (does not save)."""
+_BOOKS_CHAPTER = object()  # "however far you've read the entity's book"
+
+
+def generate_lore(entity: dict, *, settings: dict | None = None, spoiler_chapter=_BOOKS_CHAPTER) -> dict:
+    """
+    Return a new ai_lore_enhancement dict (does not save). `spoiler_chapter`
+    None means no limit; leave it out to use the entity's own book.
+    """
     settings = settings or core.load_settings()
-    cap = spoiler_chapter if spoiler_chapter is not None else settings.get("spoiler_chapter")
+    books = core.load_books()
+    unlimited = spoiler_chapter is None
+    cap = core.cap_for(entity, settings, books) if spoiler_chapter is _BOOKS_CHAPTER else spoiler_chapter
     facts = core.visible_facts(entity, cap)
     if not facts:
         raise AIError("No facts to work from yet (within your spoiler limit). Add a fact first.")
 
-    entities = {e["id"]: e for e in core.load_all_entities()}
+    # Someone you haven't met yet isn't named to the AI either.
+    entities = {e["id"]: e for e in core.load_all_entities()
+                if unlimited or not core.is_past(e, core.cap_for(e, settings, books))}
     related = []
     for r in core.load_relationships():
         if cap is not None and r.get("chapter") and r["chapter"] > cap:
