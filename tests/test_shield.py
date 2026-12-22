@@ -74,6 +74,20 @@ class ShieldTests(unittest.TestCase):
         self.assertNotIn("She rises", run("show", "Vin"))
         self.assertIn("She rises", run("show", "Vin", "--all-chapters"))
 
+    def test_wikidata_waits_until_the_book_is_finished(self):
+        e = core.load_entity("vin")
+        e["external_data"].update(wikidata_id="Q1", description="empress", aliases=["Heir of the Survivor"])
+        core.save_entity(e)
+        self.assertNotIn("empress", run("show", "Vin"))
+        self.assertNotIn("Survivor", run("show", "Vin"))
+        self.assertIn("empress", run("show", "Vin", "--all-chapters"))
+        for part in ("empress", "heir"):
+            self.assertIn("Nothing matches", run("search", part))
+        self.assertIn("Vin", run("search", "heir of the survivor"))
+        core.save_books([{"id": "mistborn", "title": "Mistborn", "chapter": 40, "status": "finished"}])
+        self.assertIn("empress", run("show", "Vin"))
+        self.assertIn("Vin", run("search", "heir"))
+
     def test_the_ai_only_gets_what_you_have_reached(self):
         prompts = []
 

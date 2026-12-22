@@ -627,6 +627,16 @@ def cap_for(entity: dict, settings: dict | None = None, books: list[dict] | None
     return chapter if chapter is not None else settings.get("spoiler_chapter")
 
 
+def wikidata_is_safe(entity: dict, books: list[dict] | None = None) -> bool:
+    """
+    Wikidata describes the whole story ("King of Gondor"), so its description
+    and other names are only shown once you've finished the entity's book.
+    """
+    key = book_key(entity.get("book"))
+    books = load_books() if books is None else books
+    return any(b["status"] == "finished" and book_key(b["title"]) == key for b in books)
+
+
 def is_past(entity: dict, cap: int | None) -> bool:
     """First appears after chapter `cap`: even its name would be a spoiler."""
     return cap is not None and entity["discovery_chapter"] > cap

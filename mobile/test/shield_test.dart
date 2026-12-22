@@ -110,6 +110,34 @@ void main() {
     expect(find.text('Elend'), findsNothing);
   });
 
+  testWidgets('Wikidata\'s description and other names wait behind a tap until the book is finished', (tester) async {
+    final store = library();
+    await store.updateEntity(store.byId('kelsier')!.copyWith(
+        facts: [], external: const ExternalData(description: 'the Survivor', aliases: ['Lord of Scars'])));
+    expect(store.search('scars'), isEmpty);
+    expect(store.search('lord of scars').single.name, 'Kelsier');
+
+    await show(tester, store, const EntityScreen(entityId: 'kelsier'));
+    expect(find.text('The Survivor'), findsNothing);
+    expect(find.textContaining('Lord of Scars'), findsNothing);
+    await tester.tap(find.text('Wikidata description (may spoil)'));
+    await tester.pumpAndSettle();
+    expect(find.text('The Survivor'), findsOneWidget);
+    expect(find.text('Also: Lord of Scars'), findsOneWidget);
+    await tester.tap(find.text('Hide Wikidata description'));
+    await tester.pumpAndSettle();
+    expect(find.text('The Survivor'), findsNothing);
+
+    await show(tester, store, const HomeShell());
+    expect(find.text('the Survivor'), findsNothing);
+
+    await store.finishBook(store.currentBook!);
+    await show(tester, store, const EntityScreen(entityId: 'kelsier'));
+    expect(find.text('The Survivor'), findsOneWidget);
+    expect(find.text('Wikidata description (may spoil)'), findsNothing);
+    expect(store.search('scars').single.name, 'Kelsier');
+  });
+
   testWidgets('finishing the last chapter finishes the book, and Undo takes it back', (tester) async {
     final store = library();
     await show(tester, store, const HomeShell());

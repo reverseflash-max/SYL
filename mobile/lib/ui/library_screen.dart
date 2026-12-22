@@ -558,12 +558,13 @@ class _Bubble extends StatelessWidget {
     final cap = context.watch<LibraryStore>().capFor(e);
     final facts = e.visibleFacts(cap).toList()..sort((a, b) => a.chapter.compareTo(b.chapter));
     final isNew = cap != null && facts.isNotEmpty && facts.last.chapter == cap;
-    final lore = context.read<LibraryStore>().loreFor(e);
+    final store = context.read<LibraryStore>();
+    final lore = store.loreFor(e);
     final preview = lore.description.isNotEmpty
         ? lore.description
         : facts.isNotEmpty
             ? facts.reversed.take(3).map((f) => f.text).join('. ')
-            : (e.external.description.isNotEmpty ? e.external.description : 'Nothing noted yet.');
+            : (e.external.description.isNotEmpty && store.wikidataIsSafe(e) ? e.external.description : 'Nothing noted yet.');
     final chapters = facts.isEmpty
         ? null
         : facts.first.chapter == facts.last.chapter

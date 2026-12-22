@@ -112,12 +112,15 @@ def cmd_show(args):
     cap_of = shield(args)
     cap = cap_of(e)
     ext, lore = e["external_data"], core.visible_lore(e, cap)
+    about = args.all_chapters or core.wikidata_is_safe(e)
     print(f"{e['name']}  [{e['type']}]  id={e['id']}")
     if e.get("book"):
         print(f"Book: {e['book']}  |  first seen: chapter {e['discovery_chapter']}")
     if ext["wikidata_id"]:
-        print(f"Wikidata: {ext['wikidata_id']}  {ext['description']}")
-    if ext["aliases"]:
+        print(f"Wikidata: {ext['wikidata_id']}  {ext['description'] if about else ''}".rstrip())
+    if not about and (ext["description"] or ext["aliases"]):
+        print("  (description and other names may spoil the book; use --all-chapters to see them)")
+    if about and ext["aliases"]:
         print(f"Also known as: {', '.join(ext['aliases'])}")
     print()
     if lore["biography"]:
@@ -154,12 +157,16 @@ def cmd_show(args):
 def cmd_search(args):
     q = args.query.lower()
     cap = shield(args)
+    books = core.load_books()
     hits = []
     for e in reached(core.load_all_entities(), cap):
         where = []
-        if q in e["name"].lower() or any(q in a.lower() for a in e["external_data"]["aliases"]):
+        about = args.all_chapters or core.wikidata_is_safe(e, books)
+        aliases = [a.lower() for a in e["external_data"]["aliases"]]
+        # Part of another name would give it away; all of it, you already know.
+        if q in e["name"].lower() or (any(q in a for a in aliases) if about else q in aliases):
             where.append("name")
-        if q in e["external_data"]["description"].lower():
+        if about and q in e["external_data"]["description"].lower():
             where.append("wikidata")
         for f in core.visible_facts(e, cap(e)):
             if q in f["text"].lower():

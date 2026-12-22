@@ -28,6 +28,8 @@ Set your book and the chapter you've reached (the app's Books tab, or `python sy
 
 Each book has its own chapter, and the PC commands use the same one as the app. For a book with no chapter set, they fall back to the general one from `settings`. Add `--all-chapters` to a command to look past the shield. Removing a book from the app keeps its entries and their shield.
 
+Wikidata's description and other names cover the whole story, so an entry keeps them behind a tap until you mark its book finished. Until then, search only finds an entry by another name if you type all of it.
+
 ## Reading log
 
 Each time you move a book's chapter forward, SYL notes the day in that book's `reading_log` (in `data/books.json`). Moving back takes it off again, so an undo leaves nothing behind. **I read today** at the top of the Books tab counts a day even when you didn't finish a chapter. Marking a book finished saves the day you finished it.

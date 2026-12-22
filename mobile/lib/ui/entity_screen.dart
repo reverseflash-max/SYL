@@ -69,14 +69,8 @@ class EntityScreen extends StatelessWidget {
               ]),
               const SizedBox(height: 10),
               Text(e.name, style: Theme.of(context).textTheme.displaySmall?.copyWith(fontSize: 52)),
-              if (e.external.description.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text(_capitalise(e.external.description), style: const TextStyle(fontSize: 15)),
-              ],
-              if (e.external.aliases.isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Text('Also: ${e.external.aliases.join(', ')}', style: TextStyle(fontSize: 13, color: Syl.inkSoft)),
-              ],
+              if (e.external.description.isNotEmpty || e.external.aliases.isNotEmpty)
+                _WikidataAbout(e.external, key: ValueKey('about-${e.id}'), open: store.wikidataIsSafe(e)),
               if (e.external.safeFacts.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 _SafeFacts(e.external.safeFacts),
@@ -133,8 +127,47 @@ class EntityScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Wikidata's description and other names. They can give the story away, so
+/// they wait behind a tap unless [open] (you've finished the book).
+class _WikidataAbout extends StatefulWidget {
+  const _WikidataAbout(this.data, {super.key, required this.open});
+  final ExternalData data;
+  final bool open;
+  @override
+  State<_WikidataAbout> createState() => _WikidataAboutState();
+}
+
+class _WikidataAboutState extends State<_WikidataAbout> {
+  bool _shown = false;
 
   static String _capitalise(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+
+  @override
+  Widget build(BuildContext context) {
+    final d = widget.data;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (!widget.open) ...[
+        const SizedBox(height: 10),
+        PillButton(
+          label: _shown ? 'Hide Wikidata description' : 'Wikidata description (may spoil)',
+          icon: _shown ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+          onTap: () => setState(() => _shown = !_shown),
+        ),
+      ],
+      if (widget.open || _shown) ...[
+        if (d.description.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(_capitalise(d.description), style: const TextStyle(fontSize: 15)),
+        ],
+        if (d.aliases.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text('Also: ${d.aliases.join(', ')}', style: TextStyle(fontSize: 13, color: Syl.inkSoft)),
+        ],
+      ],
+    ]);
+  }
 }
 
 /// "People  Dúnedain" lines: who or what this is, from Wikidata, with nothing

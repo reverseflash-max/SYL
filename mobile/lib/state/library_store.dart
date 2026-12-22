@@ -128,6 +128,11 @@ class LibraryStore extends ChangeNotifier {
   /// counted, never named, everywhere in the app.
   bool isHidden(Entity e) => e.isPast(capFor(e));
 
+  /// Wikidata describes the whole story ("King of Gondor"), so its description
+  /// and other names are only shown openly once you've finished [e]'s book.
+  /// Until then the entry page keeps them behind a tap.
+  bool wikidataIsSafe(Entity e) => bookByTitle(e.book)?.status == 'finished';
+
   /// Every entry you've reached.
   List<Entity> get visibleEntities => _entities.where((e) => !isHidden(e)).toList();
 
@@ -324,7 +329,9 @@ class LibraryStore extends ChangeNotifier {
       if (type != null && e.type != type) return false;
       if (query.isEmpty) return true;
       if (e.name.toLowerCase().contains(query)) return true;
-      if (e.external.aliases.any((a) => a.toLowerCase().contains(query))) return true;
+      // Part of another name would give it away ("king" finding Aragorn); all of it, you already know.
+      final safe = wikidataIsSafe(e);
+      if (e.external.aliases.any((a) => safe ? a.toLowerCase().contains(query) : a.toLowerCase() == query)) return true;
       if (loreFor(e).tags.any((t) => t.toLowerCase().contains(query))) return true;
       return e.visibleFacts(capFor(e)).any((f) => f.text.toLowerCase().contains(query));
     }).toList();
