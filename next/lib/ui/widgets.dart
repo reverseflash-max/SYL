@@ -207,7 +207,7 @@ class _RibbonPainter extends CustomPainter {
 }
 
 /// A note, with names you've filed underlined and tappable.
-class NoteText extends StatelessWidget {
+class NoteText extends StatefulWidget {
   const NoteText(this.text,
       {super.key,
       required this.matcher,
@@ -221,35 +221,60 @@ class NoteText extends StatelessWidget {
   final int? maxLines;
 
   @override
+  State<NoteText> createState() => _NoteTextState();
+}
+
+class _NoteTextState extends State<NoteText> {
+  final _recognizers = <TapGestureRecognizer>[];
+
+  void _clear() {
+    for (final r in _recognizers) {
+      r.dispose();
+    }
+    _recognizers.clear();
+  }
+
+  @override
+  void dispose() {
+    _clear();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    _clear();
     final s = Syl.of(context);
-    final base = style ?? serif(17, color: s.ink, height: 1.45);
+    final base = widget.style ?? serif(17, color: s.ink, height: 1.45);
     final spans = <InlineSpan>[];
-    for (final seg in matcher.segments(text)) {
+    for (final seg in widget.matcher.segments(widget.text)) {
       if (seg.entryId == null) {
         spans.add(TextSpan(text: seg.text));
-      } else {
-        final id = seg.entryId!;
-        spans.add(TextSpan(
-          text: seg.text,
-          style: base.copyWith(
-            decoration: TextDecoration.underline,
-            decorationColor: s.ink.withValues(alpha: 0.38),
-            decorationThickness: 1.4,
-            fontVariations: [
-              ...?base.fontVariations
-                  ?.where((v) => v.axis != 'wght'),
-              const FontVariation('wght', 540),
-            ],
-            fontWeight: FontWeight.w500,
-          ),
-          recognizer: onName == null ? null : (TapGestureRecognizer()..onTap = () => onName!(id)),
-        ));
+        continue;
       }
+      final id = seg.entryId!;
+      TapGestureRecognizer? tap;
+      if (widget.onName != null) {
+        tap = TapGestureRecognizer()..onTap = () => widget.onName!(id);
+        _recognizers.add(tap);
+      }
+      spans.add(TextSpan(
+        text: seg.text,
+        style: base.copyWith(
+          decoration: TextDecoration.underline,
+          decorationColor: s.ink.withValues(alpha: 0.38),
+          decorationThickness: 1.4,
+          fontVariations: [
+            ...?base.fontVariations?.where((v) => v.axis != 'wght'),
+            const FontVariation('wght', 540),
+          ],
+          fontWeight: FontWeight.w500,
+        ),
+        recognizer: tap,
+      ));
     }
     return Text.rich(TextSpan(style: base, children: spans),
-        maxLines: maxLines,
-        overflow: maxLines == null ? TextOverflow.clip : TextOverflow.ellipsis);
+        maxLines: widget.maxLines,
+        overflow: widget.maxLines == null ? TextOverflow.clip : TextOverflow.ellipsis);
   }
 }
 

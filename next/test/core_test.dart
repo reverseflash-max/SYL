@@ -173,13 +173,13 @@ void main() {
     test('a note with @ files new entries and offers unknown names', () {
       final st = Store(persist: false);
       final b = st.addBook(title: 'Test', chapters: 10);
-      final r = st.addNote(b, '@Tom Bombadil sings near Bree', chapter: 2);
+      final r = st.addNote(b, '@Tom Bombadil sings near Bree', chapter: 2)!;
       expect(r.note.text, 'Tom Bombadil sings near Bree');
       expect(r.created.single.name, 'Tom Bombadil');
       expect(r.created.single.aliases, ['Tom']);
       expect(r.unknown, ['Bree']);
       expect(b.ribbon, 2, reason: 'writing about ch. 2 means you got there');
-      final again = st.addNote(b, 'Tom laughs');
+      final again = st.addNote(b, 'Tom laughs')!;
       expect(again.created, isEmpty);
       expect(st.lens(b).view(r.created.single.id)!.notes.length, 2);
     });
@@ -197,8 +197,8 @@ void main() {
     test('import merges, newer edits win, deletions stick', () {
       final a = Store(persist: false);
       final b = a.addBook(title: 'Shared', chapters: 5);
-      final n1 = a.addNote(b, 'first', chapter: 1).note;
-      final n2 = a.addNote(b, 'second', chapter: 1).note;
+      final n1 = a.addNote(b, 'first', chapter: 1)!.note;
+      final n2 = a.addNote(b, 'second', chapter: 1)!.note;
       final backup = a.exportJson();
 
       final other = Store(persist: false);

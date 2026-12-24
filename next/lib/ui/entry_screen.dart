@@ -32,7 +32,7 @@ class EntryScreen extends StatelessWidget {
     final companions = lens.companions(entryId);
     final foldedAbout = store.lib.notes.where((n) {
       if (!lens.worldBooks.containsKey(n.bookId)) return false;
-      if (lens.placeOf(n) <= lens.ribbon) return false;
+      if (lens.canSee(n)) return false;
       return lens.matcher.idsIn(n.text).contains(entryId);
     }).length;
     final pinned = entry.pinnedNoteId != null && view.line?.id == entry.pinnedNoteId;
@@ -59,7 +59,7 @@ class EntryScreen extends StatelessWidget {
                 RoundIconButton(
                     icon: Icons.edit_outlined,
                     label: 'Edit name and other names',
-                    onTap: () => _editEntry(context, entry)),
+                    onTap: () => _editEntry(context, entry, view.aliases)),
               ]),
             ),
             Padding(
@@ -76,9 +76,9 @@ class EntryScreen extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text(entry.name,
                       style: serif(44, weight: 400, color: s.ink, height: 1.02, spacing: -0.8)),
-                  if (entry.aliases.isNotEmpty) ...[
+                  if (view.aliases.isNotEmpty) ...[
                     const SizedBox(height: 8),
-                    Text('Also ${entry.aliases.join(', ')}',
+                    Text('Also ${view.aliases.join(', ')}',
                         style: serif(17, italic: true, color: s.dim)),
                   ],
                   const SizedBox(height: 18),
@@ -183,10 +183,12 @@ class EntryScreen extends StatelessWidget {
     );
   }
 
-  Future<void> _editEntry(BuildContext context, Entry e) async {
+  Future<void> _editEntry(BuildContext context, Entry e, List<String> shown) async {
     final store = StoreScope.read(context);
+    // Other names you haven't reached yet stay hidden here too, and are kept.
+    final hidden = e.aliases.where((a) => !shown.contains(a)).toList();
     final name = TextEditingController(text: e.name);
-    final aliases = TextEditingController(text: e.aliases.join(', '));
+    final aliases = TextEditingController(text: shown.join(', '));
     var kind = e.kind;
     final s = Syl.of(context);
     final result = await showModalBottomSheet<String>(
@@ -231,9 +233,11 @@ class EntryScreen extends StatelessWidget {
         }),
       ),
     );
+    name.dispose();
+    aliases.dispose();
     if (result == 'save') {
       store.updateEntry(e,
-          name: name.text, kind: kind, aliases: aliases.text.split(','));
+          name: name.text, kind: kind, aliases: [...aliases.text.split(','), ...hidden]);
     } else if (result == 'delete' && context.mounted) {
       Navigator.of(context).pop();
       store.deleteEntry(e);

@@ -190,7 +190,7 @@ class Entry {
         editedAt = editedAt ?? DateTime.now();
 
   final String id;
-  final String world;
+  String world;
   String name;
   EntryKind kind;
   List<String> aliases;

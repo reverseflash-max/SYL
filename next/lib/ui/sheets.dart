@@ -154,14 +154,14 @@ class _NoteEditorState extends State<_NoteEditor> {
               onPressed: () {
                 final messenger = ScaffoldMessenger.of(context);
                 final n = widget.note;
-                store.deleteNote(n);
+                final unpinned = store.deleteNote(n);
                 Navigator.pop(context);
                 messenger
                   ..hideCurrentSnackBar()
                   ..showSnackBar(SnackBar(
                     content: const Text('Note deleted.'),
                     action: SnackBarAction(
-                        label: 'Undo', onPressed: () => store.restoreNote(n)),
+                        label: 'Undo', onPressed: () => store.restoreNote(n, unpinned)),
                   ));
               },
             ),

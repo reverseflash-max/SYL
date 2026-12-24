@@ -1,7 +1,7 @@
 {
  "app": "syl",
  "schema": 1,
- "saved_at": "2026-12-24T21:39:44",
+ "saved_at": "2026-12-24T22:09:06",
  "settings": {
   "theme": "system",
   "year_goal": 12,
@@ -24,7 +24,7 @@
    "started_at": null,
    "finished_at": null,
    "last_opened_at": null,
-   "added_at": "2026-12-24T21:39:44"
+   "added_at": "2000-01-01T00:00:00"
   },
   {
    "id": "b_the-hobbit",
@@ -40,7 +40,7 @@
    "started_at": null,
    "finished_at": "2026-09-30T21:00:00",
    "last_opened_at": null,
-   "added_at": "2026-12-24T21:39:44"
+   "added_at": "2000-01-01T00:00:00"
   }
  ],
  "notes": [
@@ -57,24 +57,24 @@
    "book_id": "b_the-lord-of-the-rings",
    "chapter": 10,
    "text": "Aragorn is Strider",
-   "created_at": "2026-12-24T21:39:44",
-   "edited_at": "2026-12-24T21:39:44"
+   "created_at": "2000-01-01T00:00:00",
+   "edited_at": "2000-01-01T00:00:00"
   },
   {
    "id": "n_f-3",
    "book_id": "b_the-lord-of-the-rings",
    "chapter": 1,
    "text": "Frodo inherits the Ring",
-   "created_at": "2026-12-24T21:39:44",
-   "edited_at": "2026-12-24T21:39:44"
+   "created_at": "2000-01-01T00:00:00",
+   "edited_at": "2000-01-01T00:00:00"
   },
   {
    "id": "n_link_0_aragorn_frodo-baggins",
    "book_id": "b_the-lord-of-the-rings",
    "chapter": 11,
    "text": "Aragorn, guardian of Frodo Baggins: Leads him to Rivendell",
-   "created_at": "2026-12-24T21:39:44",
-   "edited_at": "2026-12-24T21:39:44"
+   "created_at": "2000-01-01T00:00:00",
+   "edited_at": "2000-01-01T00:00:00"
   }
  ],
  "entries": [
@@ -100,7 +100,7 @@
    "book_id": "b_the-lord-of-the-rings",
    "chapter": 1,
    "pinned_note_id": null,
-   "edited_at": "2026-12-24T21:39:44"
+   "edited_at": "2000-01-01T00:00:00"
   }
  ],
  "events": [

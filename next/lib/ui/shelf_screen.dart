@@ -77,6 +77,20 @@ class ShelfScreen extends StatelessWidget {
                 ),
               ),
             ),
+            if (store.saveError != null)
+              const SliverToBoxAdapter(
+                child: _Banner(
+                  'Your last change couldn\'t be saved. Your phone may be out of space. '
+                  'Free some up, then export a backup from Settings.',
+                ),
+              ),
+            if (store.recoveredFrom != null)
+              const SliverToBoxAdapter(
+                child: _Banner(
+                  'SYL couldn\'t read its saved library, so it set that file aside untouched '
+                  'and started fresh. If you have a backup, import it from Settings.',
+                ),
+              ),
             if (empty)
               const SliverToBoxAdapter(child: _EmptyShelf())
             else ...[
@@ -471,6 +485,36 @@ class _EmptyShelf extends StatelessWidget {
             child: const Text('Look around with a sample library'),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _Banner extends StatelessWidget {
+  const _Banner(this.text);
+  final String text;
+  @override
+  Widget build(BuildContext context) {
+    final s = Syl.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+      child: Semantics(
+        liveRegion: true,
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: s.ribbonWash,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.error_outline_rounded, color: s.ribbon),
+              const SizedBox(width: 12),
+              Expanded(child: Text(text, style: sans(15, color: s.ink, height: 1.45))),
+            ],
+          ),
+        ),
       ),
     );
   }

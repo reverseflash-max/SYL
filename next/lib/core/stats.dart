@@ -45,8 +45,9 @@ class ReadingStats {
   List<MapEntry<DateTime, int>> week() => [
         for (var i = 6; i >= 0; i--)
           () {
-            final d = tonight.subtract(Duration(days: i));
-            final day = DateTime(d.year, d.month, d.day);
+            // Calendar days, not 24-hour steps, so a clock change can't
+            // skip or repeat a day.
+            final day = DateTime(tonight.year, tonight.month, tonight.day - i);
             return MapEntry(day, chaptersByNight[day] ?? 0);
           }()
       ];

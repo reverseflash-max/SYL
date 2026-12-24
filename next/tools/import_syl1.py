@@ -24,6 +24,7 @@ Only the standard library is used. The old folder is only read.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sys
@@ -40,7 +41,13 @@ TITLES = {"lord", "lady", "king", "queen", "sir", "mr", "mrs", "ms", "master",
 
 def slug(text: str) -> str:
     t = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
-    return re.sub(r"[^a-zA-Z0-9]+", "-", t).strip("-").lower() or "x"
+    s = re.sub(r"[^a-zA-Z0-9]+", "-", t).strip("-").lower()
+    # Titles in other scripts ("Война и мир") have no ASCII letters left;
+    # a short hash keeps every one distinct and stable between runs.
+    h = hashlib.sha1(text.encode("utf-8")).hexdigest()[:8]
+    if not s:
+        return h
+    return s if s.isascii() and t == text else f"{s}-{h}"
 
 
 def read(path: Path, default):
@@ -61,13 +68,18 @@ def as_int(v, default=None):
     return default
 
 
+# When the old data has no date, use a fixed old one. Running the converter
+# again then can't look "newer" than edits you've made in the app since.
+UNDATED = "2000-01-01T00:00:00"
+
+
 def iso(v) -> str:
     if isinstance(v, str):
         try:
             return datetime.fromisoformat(v.replace("Z", "")).isoformat()
         except ValueError:
             pass
-    return datetime.now().replace(microsecond=0).isoformat()
+    return UNDATED
 
 
 def first_name(name: str) -> str | None:
@@ -209,7 +221,7 @@ def convert(data: Path) -> dict:
             b["ribbon"] = top
 
     return {
-        "app": "syl", "schema": 1, "saved_at": iso(None),
+        "app": "syl", "schema": 1, "saved_at": datetime.now().replace(microsecond=0).isoformat(),
         "settings": {"theme": "system", "year_goal": 12, "ai_enabled": False,
                      "ai_url": "", "ai_model": ""},
         "books": list(books.values()), "notes": notes, "entries": entries,

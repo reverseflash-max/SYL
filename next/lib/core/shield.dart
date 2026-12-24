@@ -26,8 +26,19 @@ class Place implements Comparable<Place> {
 }
 
 class EntryView {
-  EntryView(this.entry, this.notes, this.line);
+  EntryView(this.entry, this.notes, this.line, this.aliases);
   final Entry entry;
+
+  /// The other names you can know by now: ones your visible notes use, and
+  /// parts of the entry's own name. "Aragorn" for Strider stays hidden until
+  /// a note you can see says it.
+  final List<String> aliases;
+
+  Iterable<String> get names sync* {
+    yield entry.name;
+    yield* aliases;
+  }
+
 
   /// Visible notes that mention this entry, oldest place first.
   final List<Note> notes;
@@ -50,7 +61,7 @@ class Lens {
 
     final all = lib.notes.where((n) => worldBooks.containsKey(n.bookId)).toList()
       ..sort(_byPlace);
-    visibleNotes = [for (final n in all) if (placeOf(n) <= ribbon) n];
+    visibleNotes = [for (final n in all) if (canSee(n)) n];
     foldedNotes = all.length - visibleNotes.length;
 
     final worldEntries = lib.entries.where((e) => e.world == world).toList();
@@ -66,12 +77,17 @@ class Lens {
     var folded = 0;
     for (final e in worldEntries) {
       final notes = byEntry[e.id] ?? const <Note>[];
-      final createdVisible = _entryPlace(e) <= ribbon;
+      final createdVisible = _originVisible(e);
       if (notes.isEmpty && !createdVisible) {
         folded++;
         continue;
       }
-      views.add(EntryView(e, notes, _lineFor(e, notes, const {})));
+      final nameWords = e.name.split(RegExp(r'\s+')).toSet();
+      final aliases = [
+        for (final a in e.aliases)
+          if (nameWords.contains(a) || notes.any((n) => n.text.contains(a))) a
+      ];
+      views.add(EntryView(e, notes, _lineFor(e, notes, const {}), aliases));
     }
     entries = views;
     foldedEntries = folded;
@@ -121,9 +137,20 @@ class Lens {
     return Place(b?.seriesIndex ?? 1, n.chapter);
   }
 
-  Place _entryPlace(Entry e) {
-    final b = worldBooks[e.bookId];
-    return Place(b?.seriesIndex ?? book.seriesIndex, e.chapter);
+  /// The shield's one question. Your own book: up to the ribbon. Another
+  /// book in the series: only if it comes earlier in the series. Two books
+  /// sharing a number can't be ordered, so neither sees the other.
+  bool canSee(Note n) => _visibleAt(n.bookId, n.chapter);
+
+  bool _originVisible(Entry e) => _visibleAt(e.bookId, e.chapter);
+
+  bool _visibleAt(String bookId, int chapter) {
+    if (bookId == book.id) {
+      return book.isFinished || chapter <= book.ribbon;
+    }
+    final other = worldBooks[bookId];
+    if (other == null) return false;
+    return other.seriesIndex < book.seriesIndex;
   }
 
   int _byPlace(Note a, Note b) {
@@ -143,7 +170,7 @@ class Lens {
   }
 
   int get foldedInThisBook => lib.notes
-      .where((n) => n.bookId == book.id && !(placeOf(n) <= ribbon))
+      .where((n) => n.bookId == book.id && !canSee(n))
       .length;
 
   /// Entries mentioned together with [entryId] in visible notes, most first.
@@ -185,7 +212,7 @@ class Lens {
     final scored = <MapEntry<EntryView, int>>[];
     for (final v in entries) {
       var best = -1;
-      for (final n in v.entry.allNames) {
+      for (final n in v.names) {
         final l = n.toLowerCase();
         if (l == query) {
           best = max(best, 3);

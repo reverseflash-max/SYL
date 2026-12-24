@@ -88,11 +88,45 @@ class _AddBookScreenState extends State<AddBookScreen> {
 
   void _save() {
     final store = StoreScope.read(context);
+    final messenger = ScaffoldMessenger.of(context);
     final title = _title.text.trim();
-    if (title.isEmpty) return;
-    final chapters = int.tryParse(_chapters.text.trim());
-    final idx = int.tryParse(_seriesIndex.text.trim()) ?? 1;
+    if (title.isEmpty) {
+      messenger.showSnackBar(const SnackBar(content: Text('Give the book a title first.')));
+      return;
+    }
+    var chapters = int.tryParse(_chapters.text.trim());
+    if (chapters != null && chapters <= 0) chapters = null;
+    var idx = int.tryParse(_seriesIndex.text.trim()) ?? 1;
+    if (idx < 1) idx = 1;
     final e = widget.editing;
+    final series = _series.text.trim().toLowerCase();
+    // Books in one series need different numbers, or the shield can't tell
+    // which comes first. A new book takes the next free number.
+    if (series.isNotEmpty) {
+      final taken = {
+        for (final b in store.lib.books)
+          if (b.id != e?.id && (b.series ?? '').trim().toLowerCase() == series) b.seriesIndex
+      };
+      if (taken.contains(idx)) {
+        if (e == null && _seriesIndex.text.trim() == '1') {
+          idx = taken.reduce((a, b) => a > b ? a : b) + 1;
+        } else {
+          messenger.showSnackBar(SnackBar(
+              content: Text('Book $idx of that series is already on your shelf. Pick another number.')));
+          return;
+        }
+      }
+    }
+    if (e != null && chapters != null) {
+      final highest = store.lib.notes
+          .where((n) => n.bookId == e.id)
+          .fold<int>(0, (m, n) => n.chapter > m ? n.chapter : m);
+      if (chapters < highest) {
+        messenger.showSnackBar(SnackBar(
+            content: Text('You have notes up to chapter $highest, so it has at least $highest chapters.')));
+        return;
+      }
+    }
     if (e == null) {
       final b = store.addBook(
         title: title,

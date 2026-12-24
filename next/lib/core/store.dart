@@ -39,6 +39,10 @@ class Store extends ChangeNotifier {
   /// Set when the data file couldn't be read. It is kept beside the new one.
   String? recoveredFrom;
 
+  /// Set when the last save failed (a full disk, say). Cleared by the next
+  /// save that works.
+  String? saveError;
+
   File? _file;
   File? _secret;
   Future<void> _saving = Future.value();
@@ -73,8 +77,15 @@ class Store extends ChangeNotifier {
       // Never save over a file we couldn't read. Keep it, start clean.
       final stamp = DateTime.now().millisecondsSinceEpoch;
       final kept = '${_file!.path}.unreadable-$stamp';
-      await _file!.rename(kept);
-      recoveredFrom = kept;
+      try {
+        await _file!.rename(kept);
+        recoveredFrom = kept;
+      } catch (_) {
+        // Can't even move it aside: keep working in memory only, so it is
+        // never overwritten.
+        recoveredFrom = _file!.path;
+        _file = null;
+      }
       lib = Library(settings: Settings(aiKey: key));
     }
     loaded = true;
@@ -93,7 +104,14 @@ class Store extends ChangeNotifier {
       await tmp.writeAsString(text, flush: true);
       await tmp.rename(_file!.path);
       await _secret!.writeAsString(secret, flush: true);
-    }).catchError((_) {});
+      if (saveError != null) {
+        saveError = null;
+        notifyListeners();
+      }
+    }).catchError((Object e) {
+      saveError = '$e';
+      notifyListeners();
+    });
   }
 
   Future<void> flush() => _saving;
@@ -141,7 +159,7 @@ class Store extends ChangeNotifier {
       id: newId('b'),
       title: title.trim(),
       author: author.trim(),
-      chapters: chapters,
+      chapters: (chapters ?? 0) > 0 ? chapters : null,
       series: (series?.trim().isEmpty ?? true) ? null : series!.trim(),
       seriesIndex: seriesIndex,
       status: status,
@@ -154,7 +172,16 @@ class Store extends ChangeNotifier {
   }
 
   void updateBook(Book b, void Function(Book) edit) {
+    final oldWorld = b.world;
     edit(b);
+    if ((b.chapters ?? 1) <= 0) b.chapters = null;
+    // Moving a book into (or out of) a series takes its Codex along, unless
+    // another book still writes into the old one.
+    if (b.world != oldWorld && !lib.books.any((x) => x.world == oldWorld)) {
+      for (final e in lib.entries) {
+        if (e.world == oldWorld) e.world = b.world;
+      }
+    }
     if (b.chapters != null && b.ribbon > b.chapters!) b.ribbon = b.chapters!;
     _changed();
   }
@@ -170,6 +197,14 @@ class Store extends ChangeNotifier {
       return true;
     });
     final stillUsed = {for (final x in lib.books) x.world};
+    for (final e in lib.entries) {
+      if (e.bookId != b.id || !stillUsed.contains(e.world)) continue;
+      // Re-home it on the earliest remaining book of the series.
+      final rest = lib.books.where((x) => x.world == e.world).toList()
+        ..sort((p, q) => p.seriesIndex.compareTo(q.seriesIndex));
+      e.bookId = rest.first.id;
+      e.chapter = 1;
+    }
     lib.entries.removeWhere((e) {
       if (stillUsed.contains(e.world)) return false;
       lib.deleted[e.id] = now;
@@ -190,7 +225,7 @@ class Store extends ChangeNotifier {
 
   /// Moves the ribbon. Forward moves are logged as reading.
   void setRibbon(Book b, int chapter) {
-    final max = b.chapters;
+    final max = (b.chapters ?? 0) > 0 ? b.chapters : null;
     final to = chapter.clamp(0, max ?? 99999);
     if (to == b.ribbon) return;
     if (to > b.ribbon) {
@@ -238,7 +273,9 @@ class Store extends ChangeNotifier {
 
   // --------------------------------------------------------------- notes
 
-  NoteResult addNote(Book b, String raw, {int? chapter}) {
+  /// Returns null when there's nothing to save.
+  NoteResult? addNote(Book b, String raw, {int? chapter}) {
+    if (!hasLetter(stripMarkers(raw))) return null;
     final ch = chapter ?? (b.ribbon == 0 ? 1 : b.ribbon);
     // Writing about chapter 1 of an unstarted book means you've started it.
     if (b.ribbon < ch) setRibbon(b, ch);
@@ -263,18 +300,27 @@ class Store extends ChangeNotifier {
     _changed();
   }
 
-  void deleteNote(Note n) {
+  /// Returns the entries that had it pinned, so Undo can pin it again.
+  List<Entry> deleteNote(Note n) {
     lib.notes.remove(n);
     lib.deleted[n.id] = DateTime.now();
+    final unpinned = <Entry>[];
     for (final e in lib.entries) {
-      if (e.pinnedNoteId == n.id) e.pinnedNoteId = null;
+      if (e.pinnedNoteId == n.id) {
+        e.pinnedNoteId = null;
+        unpinned.add(e);
+      }
     }
     _changed();
+    return unpinned;
   }
 
-  void restoreNote(Note n) {
+  void restoreNote(Note n, [List<Entry> repin = const []]) {
     lib.deleted.remove(n.id);
-    lib.notes.add(n);
+    if (!lib.notes.contains(n)) lib.notes.add(n);
+    for (final e in repin) {
+      e.pinnedNoteId ??= n.id;
+    }
     _changed();
   }
 
@@ -309,7 +355,18 @@ class Store extends ChangeNotifier {
 
   Entry addEntry(Book b, String name, EntryKind kind, {int? chapter}) {
     final found = _findByName(b.world, name);
-    if (found != null) return found;
+    if (found != null) {
+      // Already filed further on (a reread, say). You've met them now, so
+      // they are met here. Notes past the ribbon stay folded.
+      if (Lens(lib, b).view(found.id) == null) {
+        found
+          ..bookId = b.id
+          ..chapter = chapter ?? (b.ribbon == 0 ? 1 : b.ribbon)
+          ..editedAt = DateTime.now();
+        _changed();
+      }
+      return found;
+    }
     final e = _newEntry(b, name, kind, chapter ?? (b.ribbon == 0 ? 1 : b.ribbon));
     _changed();
     return e;
@@ -353,8 +410,11 @@ class Store extends ChangeNotifier {
   /// Merges a backup into this library. Nothing here is lost: the newer edit
   /// of anything wins, and things deleted here stay deleted.
   MergeReport importJson(String text) {
-    final incoming = Library.fromJson(
-        (jsonDecode(text) as Map).cast<String, Object?>());
+    final raw = (jsonDecode(text) as Map).cast<String, Object?>();
+    if (raw['app'] != 'syl') {
+      throw const FormatException('Not a SYL backup');
+    }
+    final incoming = Library.fromJson(raw);
     final r = MergeReport();
     for (final d in incoming.deleted.entries) {
       final mine = lib.deleted[d.key];
@@ -366,7 +426,8 @@ class Store extends ChangeNotifier {
     }
 
     for (final b in incoming.books) {
-      if (dead(b.id, b.lastOpenedAt ?? b.addedAt)) continue;
+      // A deleted book stays deleted: opening it elsewhere isn't an edit.
+      if (lib.deleted.containsKey(b.id)) continue;
       final mine = lib.book(b.id);
       if (mine == null) {
         lib.books.add(b);
@@ -420,8 +481,12 @@ class Store extends ChangeNotifier {
         r.events++;
       }
     }
-    lib.notes.removeWhere((n) => lib.deleted.containsKey(n.id) &&
-        !n.editedAt.isAfter(lib.deleted[n.id]!));
+    bool gone(String id, DateTime edited) =>
+        lib.deleted.containsKey(id) && !edited.isAfter(lib.deleted[id]!);
+    lib.notes.removeWhere((n) => gone(n.id, n.editedAt));
+    lib.entries.removeWhere((e) => gone(e.id, e.editedAt));
+    lib.books.removeWhere((b) => lib.deleted.containsKey(b.id));
+    lib.notes.removeWhere((n) => lib.book(n.bookId) == null);
     _changed();
     return r;
   }

@@ -85,17 +85,25 @@ String buildUserPrompt(Lens lens, List<Note> notes, String question) {
   return b.toString();
 }
 
-final _properNoun = RegExp(r"(?<![\p{L}])(\p{Lu}[\p{L}'’\-]+)", unicode: true);
+/// Words that may start a sentence without being a name.
+const _starters = {
+  'the', 'a', 'an', 'he', 'she', 'they', 'it', 'his', 'her', 'their', 'its',
+  'this', 'that', 'these', 'those', 'there', 'then', 'when', 'after',
+  'before', 'later', 'in', 'on', 'at', 'by', 'with', 'from', 'to', 'of',
+  'as', 'and', 'but', 'so', 'yes', 'no', 'not', 'nothing', 'none', 'your',
+  'you', 'we', 'both', 'one', 'some', 'everyone', 'nobody', 'someone',
+  'while', 'during', 'once', 'also', 'still', 'however', 'meanwhile', 'notes',
+  'according', 'apparently', 'so far', 'here', 'what', 'who', 'why', 'how',
+};
+
+Set<String> _words(String text) => {
+      for (final m in RegExp(r"[\p{L}\p{N}'’\-]+", unicode: true).allMatches(text))
+        m.group(0)!.toLowerCase().replaceAll(RegExp(r"['’]s$"), '')
+    };
 
 /// The check in step 3. Public so it can be tested without a model.
 GroundedAnswer verify(String raw, List<Note> notes, Lens lens) {
   final refs = {for (var i = 0; i < notes.length; i++) 'N${i + 1}': notes[i]};
-  final known = <String>{};
-  for (final v in lens.entries) {
-    for (final n in v.entry.allNames) {
-      known.addAll(n.toLowerCase().split(RegExp(r'\s+')));
-    }
-  }
 
   Map<String, Object?> data;
   try {
@@ -116,17 +124,18 @@ GroundedAnswer verify(String raw, List<Note> notes, Lens lens) {
     if (item is! Map) continue;
     final text = (item['text'] as String?)?.trim() ?? '';
     if (text.isEmpty) continue;
-    final cites = [
-      for (final c in (item['cites'] as List?) ?? const [])
+    final rawCites = (item['cites'] as List?) ?? const [];
+    final cites = <String>[
+      for (final c in rawCites)
         if (c is String && refs.containsKey(c.trim().toUpperCase()))
           c.trim().toUpperCase()
     ];
-    final invalidCite = ((item['cites'] as List?) ?? const [])
+    final invalidCite = rawCites
         .any((c) => c is! String || !refs.containsKey(c.trim().toUpperCase()));
+    final names = namesIn(text);
     if (cites.isEmpty) {
-      // A sentence with no receipts is allowed only if it states nothing:
-      // "Your notes don't say." Anything naming a name is dropped.
-      final names = _namesIn(text);
+      // A sentence with no receipts may only say that the notes don't
+      // answer. Anything naming anyone is dropped.
       if (names.isEmpty && !invalidCite && text.length < 140) {
         kept.add(GroundedSentence(text, const []));
       } else {
@@ -138,13 +147,11 @@ GroundedAnswer verify(String raw, List<Note> notes, Lens lens) {
       dropped++;
       continue;
     }
-    final source = cites.map((c) => refs[c]!.text.toLowerCase()).join(' ');
-    final leaks = _namesIn(text)
-        .where((w) => !source.contains(w.toLowerCase()) &&
-            !known.contains(w.toLowerCase()))
-        .toList();
-    // A name the cited notes never mention, that isn't even in your Codex,
-    // came from the model's memory of the book. That is how spoilers leak.
+    // Every name in the sentence must be in the notes it cites. A name from
+    // anywhere else came from the model's memory of the book: that is how
+    // spoilers leak.
+    final source = _words(cites.map((c) => refs[c]!.text).join(' '));
+    final leaks = names.where((w) => !source.contains(w.toLowerCase()));
     if (leaks.isNotEmpty) {
       dropped++;
       continue;
@@ -154,19 +161,21 @@ GroundedAnswer verify(String raw, List<Note> notes, Lens lens) {
   return GroundedAnswer(kept, dropped, refs);
 }
 
-/// Capitalised words that are not just starting a sentence.
-List<String> _namesIn(String text) {
+/// Every capitalised word, the first word of a sentence included, unless it
+/// is an ordinary word that happens to start the sentence.
+List<String> namesIn(String text) {
   final out = <String>[];
-  for (final m in _properNoun.allMatches(text)) {
+  final word = RegExp(r"[\p{L}][\p{L}'’\-]*", unicode: true);
+  for (final m in word.allMatches(text)) {
+    final w = m.group(0)!.replaceAll(RegExp(r"['’]s$"), '');
+    if (w.isEmpty || w[0] == w[0].toLowerCase() || w == 'I') continue;
     var k = m.start - 1;
     while (k >= 0 && text[k] == ' ') {
       k--;
     }
-    final sentenceStart = k < 0 || '.!?:;"“('.contains(text[k]);
-    final w = m.group(1)!;
-    if (sentenceStart) continue;
-    if (w == 'I' || w.length < 2) continue;
-    out.add(w.replaceAll(RegExp(r"['’]s$"), ''));
+    final sentenceStart = k < 0 || '.!?:;"“(—-'.contains(text[k]);
+    if (sentenceStart && _starters.contains(w.toLowerCase())) continue;
+    out.add(w);
   }
   return out;
 }
