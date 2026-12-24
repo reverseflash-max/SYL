@@ -113,9 +113,12 @@ Look buildLook(String name, Kind kind, String words, Map<String, int> picked,
   ];
   // "Reen's sister" or "a man with a scar" says a little about hair too.
   // Nothing said, nothing assumed.
-  final he = _has(t, 'he|him|man|boy|brother|father|son|husband|uncle|grandfather|king|prince|lord|gentleman|mr|guy|dad');
-  final she =
-      _has(t, 'she|her|woman|girl|sister|mother|daughter|wife|aunt|grandmother|queen|princess|lady|mrs|miss|ms|mum|mom');
+  final title = name.toLowerCase();
+  final mister = _has(title, 'mr|sir|lord|king|prince|father|uncle|brother');
+  final missus = _has(title, 'mrs|miss|ms|lady|queen|princess|mother|aunt|sister|madame');
+  final he = mister || !missus && _has(t, 'he|him|man|boy|brother|father|son|husband|uncle|grandfather|king|prince|lord|gentleman|mr|guy|dad');
+  final she = missus ||
+      !mister && _has(t, 'she|her|woman|girl|sister|mother|daughter|wife|aunt|grandmother|queen|princess|lady|mrs|miss|ms|mum|mom');
   const his = [Hair.crop, Hair.side, Hair.curls, Hair.spikes, Hair.crop, Hair.side, Hair.waves];
   const hers = [Hair.bob, Hair.long, Hair.bun, Hair.waves, Hair.curls, Hair.fringe, Hair.braids];
   final some = he == she ? everyday : (he ? his : hers);

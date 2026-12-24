@@ -38,10 +38,19 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_channel, (_) async => dir.path);
   });
-  tearDown(() => dir.deleteSync(recursive: true));
+  final opened = <Store>[];
+  tearDown(() async {
+    // Let the last save finish before its folder goes.
+    for (final s in opened) {
+      await s.flush();
+    }
+    opened.clear();
+    dir.deleteSync(recursive: true);
+  });
 
   Future<Store> open() async {
     final s = Store();
+    opened.add(s);
     await s.load();
     await s.flush();
     return s;

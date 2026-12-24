@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/cast.dart';
 import '../core/model.dart';
+import '../core/patchwork.dart' show colW;
 import '../core/relations.dart';
 import 'face.dart';
 import 'theme.dart';
@@ -405,6 +406,8 @@ class MapPainter extends CustomPainter {
     };
     final fs = (13.5 + 4.5 * (zoom - .4)).clamp(13.0, 19.0) * textScale;
     final said = <Rect>[];
+    // Two short lines beat one long one that runs into the neighbours.
+    final room = (colW * 1.2 * zoom).clamp(82.0 * textScale, 150.0);
     for (final p in order) {
       if (_grow(p.id) < .5) continue;
       final at = scr(pos[p.id]!);
@@ -419,8 +422,12 @@ class MapPainter extends CustomPainter {
         textAlign: TextAlign.center,
         maxLines: 2,
         ellipsis: '…',
-      )..layout(maxWidth: 130);
-      final o = at + Offset(-tp.width / 2, 47 * cast.weight(p) * zoom + 2);
+      )..layout(maxWidth: room);
+      var o = at + Offset(-tp.width / 2, 47 * cast.weight(p) * zoom + 2);
+      // Nobody loses half their name to the edge of the screen.
+      if (at.dx > 0 && at.dx < size.width && tp.width < size.width - 8) {
+        o = Offset(o.dx.clamp(4.0, size.width - 4 - tp.width), o.dy);
+      }
       final r = o & tp.size;
       final clash = said.any(r.overlaps) ||
           faces.entries.any((q) => q.key != p.id && q.value.overlaps(r.deflate(2)));
@@ -441,7 +448,7 @@ class MapPainter extends CustomPainter {
         maxLines: 2,
         ellipsis: '…',
       )
-        ..layout(maxWidth: 130)
+        ..layout(maxWidth: room)
         ..paint(c, o);
       tp.paint(c, o);
     }

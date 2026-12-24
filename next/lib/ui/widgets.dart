@@ -366,6 +366,7 @@ void hideSlip() {
 }
 
 Future<T?> openSheet<T>(BuildContext context, Widget child) {
+  hideSlip();
   final p = Paper.of(context);
   final theme = Theme.of(context);
   return showModalBottomSheet<T>(
@@ -388,9 +389,13 @@ Future<T?> openSheet<T>(BuildContext context, Widget child) {
 }
 
 /// Opens a page on the same colour of paper.
-Future<T?> openPage<T>(BuildContext context, int hue, Widget page) => Navigator.of(context).push<T>(
+Future<T?> openPage<T>(BuildContext context, int hue, Widget page) {
+  // A message belongs to the screen it was about.
+  hideSlip();
+  return Navigator.of(context).push<T>(
       MaterialPageRoute(builder: (_) => OnPaper(hue: hue, child: page)),
     );
+}
 
 /// The top of a page: a way back, and what this is.
 class PageTop extends StatelessWidget {
