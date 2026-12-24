@@ -192,6 +192,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 labelText: 'Server address',
                 hintText: 'http://192.168.1.20:1234',
                 helperText: 'Any OpenAI-compatible server: LM Studio, Ollama, OpenRouter…',
+                helperMaxLines: 2,
               ),
             ),
             const SizedBox(height: 12),

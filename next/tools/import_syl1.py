@@ -132,12 +132,19 @@ def convert(data: Path) -> dict:
         b = ensure_book(current)
         b["ribbon"] = max(b["ribbon"], as_int(settings["spoiler_chapter"], 0) or 0)
 
+    deleted = read(data / "deleted.json", {}) or {}
+    gone_entities = set((deleted.get("entities") or {}).keys())
+    gone_facts = set((deleted.get("facts") or {}).keys())
+    gone_links = set((deleted.get("relationships") or {}).keys())
+
     entries, notes = [], []
     by_old_id: dict[str, dict] = {}
     files = sorted((data / "entities").glob("*.json")) if (data / "entities").is_dir() else []
     for f in files:
         raw = read(f, None)
         if not isinstance(raw, dict) or not raw.get("name"):
+            continue
+        if str(raw.get("id") or f.stem) in gone_entities:
             continue
         b = ensure_book(raw.get("book"))
         name = str(raw["name"]).strip()
@@ -159,6 +166,8 @@ def convert(data: Path) -> dict:
         for fact in raw.get("user_captured_facts") or []:
             if not isinstance(fact, dict) or not str(fact.get("text", "")).strip():
                 continue
+            if fact.get("id") in gone_facts:
+                continue
             text = str(fact["text"]).strip()
             # A fact filed under Aragorn may just say "He drew his sword".
             # Name him, so the note still links to him on its own.
@@ -178,8 +187,12 @@ def convert(data: Path) -> dict:
         a, t = by_old_id.get(str(r.get("source"))), by_old_id.get(str(r.get("target")))
         if not a or not t:
             continue
+        if f"{r.get('source')}|{r.get('target')}|{str(r.get('type') or '').strip().lower()}" in gone_links:
+            continue
         kind = str(r.get("type") or "linked to").strip().lower()
-        text = f"{a['name']}, {kind} of {t['name']}"
+        # "Galadriel, mentor of Aragorn", but "Darrow lives in Lykos".
+        text = (f"{a['name']}, {kind} of {t['name']}" if " " not in kind
+                else f"{a['name']} {kind} {t['name']}")
         if str(r.get("description") or "").strip():
             text += f": {str(r['description']).strip()}"
         ch = as_int(r.get("chapter"), max(a["chapter"], t["chapter"])) or 1
