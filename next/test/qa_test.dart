@@ -58,6 +58,8 @@ void main() {
         await t.pumpAndSettle();
 
         await _tapLabel(t, 'Settings');
+        await t.scrollUntilVisible(find.byType(Switch), 200,
+            scrollable: find.byType(Scrollable).first);
         await t.tap(find.byType(Switch));
         await t.pumpAndSettle();
         await t.drag(find.byType(ListView).first, const Offset(0, -900));

@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/model.dart';
-import '../core/sample.dart';
 import '../core/stats.dart';
 import 'add_book_screen.dart';
 import 'book_screen.dart';
@@ -82,6 +81,15 @@ class ShelfScreen extends StatelessWidget {
                 child: _Banner(
                   'Your last change couldn\'t be saved. Your phone may be out of space. '
                   'Free some up, then export a backup from Settings.',
+                ),
+              ),
+            if (store.sampleMode)
+              SliverToBoxAdapter(
+                child: _Banner(
+                  'You\'re looking around the sample library. Yours is set aside, untouched. '
+                  'Anything you change here is thrown away when you go back.',
+                  icon: Icons.auto_stories_outlined,
+                  action: ('Back to my library', store.leaveSample),
                 ),
               ),
             if (store.recoveredFrom != null)
@@ -481,7 +489,7 @@ class _EmptyShelf extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           TextButton(
-            onPressed: () => store.replaceLibrary(sampleLibrary()),
+            onPressed: store.trySample,
             child: const Text('Look around with a sample library'),
           ),
         ],
@@ -491,8 +499,10 @@ class _EmptyShelf extends StatelessWidget {
 }
 
 class _Banner extends StatelessWidget {
-  const _Banner(this.text);
+  const _Banner(this.text, {this.icon = Icons.error_outline_rounded, this.action});
   final String text;
+  final IconData icon;
+  final (String, VoidCallback)? action;
   @override
   Widget build(BuildContext context) {
     final s = Syl.of(context);
@@ -509,9 +519,24 @@ class _Banner extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.error_outline_rounded, color: s.ribbon),
+              Icon(icon, color: s.ribbon),
               const SizedBox(width: 12),
-              Expanded(child: Text(text, style: sans(15, color: s.ink, height: 1.45))),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(text, style: sans(15, color: s.ink, height: 1.45)),
+                    if (action != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: FilledButton(
+                          onPressed: action!.$2,
+                          child: Text(action!.$1),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),

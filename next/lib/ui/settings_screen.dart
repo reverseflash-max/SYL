@@ -160,6 +160,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ]),
           const SizedBox(height: 32),
+          const SectionLabel('Sample library'),
+          Text(
+            store.sampleMode
+                ? 'You\'re in the sample library. Going back throws it away and brings yours back exactly as it was.'
+                : 'Five books with notes, a Codex and a year of reading, to see SYL full. '
+                    'Your own library is set aside while you look, and comes back untouched.',
+            style: sans(14.5, color: s.dim, height: 1.5),
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: s.raised, foregroundColor: s.ink),
+            onPressed: () async {
+              final nav = Navigator.of(context);
+              if (store.sampleMode) {
+                await store.leaveSample();
+              } else {
+                await store.trySample();
+              }
+              nav.popUntil((r) => r.isFirst);
+            },
+            icon: Icon(store.sampleMode ? Icons.undo_rounded : Icons.auto_stories_outlined, size: 20),
+            label: Text(store.sampleMode ? 'Back to my library' : 'Look around the sample library'),
+          ),
+          const SizedBox(height: 32),
           const SectionLabel('AI (optional)'),
           Container(
             padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),

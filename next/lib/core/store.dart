@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'mentions.dart';
 import 'model.dart';
+import 'sample.dart';
 import 'shield.dart';
 
 /// What saving a note did, so the screen can offer the next step.
@@ -45,6 +46,12 @@ class Store extends ChangeNotifier {
 
   File? _file;
   File? _secret;
+
+  /// While you look around the sample library, your own library waits here,
+  /// untouched, until you go back to it.
+  File? _mine;
+  String? _mineInMemory;
+  bool sampleMode = false;
   Future<void> _saving = Future.value();
 
   // ------------------------------------------------------------------ io
@@ -58,6 +65,8 @@ class Store extends ChangeNotifier {
     final dir = await getApplicationDocumentsDirectory();
     _file = File('${dir.path}/syl.json');
     _secret = File('${dir.path}/syl_secret.json');
+    _mine = File('${dir.path}/syl_mine.json');
+    sampleMode = await _mine!.exists();
     var key = '';
     try {
       if (await _secret!.exists()) {
@@ -489,6 +498,41 @@ class Store extends ChangeNotifier {
     lib.notes.removeWhere((n) => lib.book(n.bookId) == null);
     _changed();
     return r;
+  }
+
+  /// Swaps in the sample library and sets yours aside. Nothing of yours is
+  /// merged with it or lost.
+  Future<void> trySample() async {
+    if (!sampleMode) {
+      await flush();
+      final text = exportJson();
+      if (_mine != null) {
+        final tmp = File('${_mine!.path}.tmp');
+        await tmp.writeAsString(text, flush: true);
+        await tmp.rename(_mine!.path);
+      } else {
+        _mineInMemory = text;
+      }
+      sampleMode = true;
+    }
+    replaceLibrary(sampleLibrary());
+  }
+
+  /// Throws the sample away and brings your own library back.
+  Future<void> leaveSample() async {
+    if (!sampleMode) return;
+    String? text = _mineInMemory;
+    if (_mine != null && await _mine!.exists()) text = await _mine!.readAsString();
+    final key = lib.settings.aiKey;
+    lib = text == null
+        ? Library(settings: Settings(aiKey: key))
+        : Library.fromJson((jsonDecode(text) as Map).cast<String, Object?>(), aiKey: key);
+    sampleMode = false;
+    _changed();
+    await flush();
+    if (_mine != null && await _mine!.exists()) await _mine!.delete();
+    _mineInMemory = null;
+    notifyListeners();
   }
 
   void replaceLibrary(Library l) {
