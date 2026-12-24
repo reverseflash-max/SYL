@@ -1,7 +1,7 @@
 name: syl_next
-description: "SYL, rebuilt: the margin of every book you read."
+description: "SYL: a map of everyone in the book you're reading."
 publish_to: 'none'
-version: 2.0.0+1
+version: 3.0.0+1
 
 environment:
   sdk: ^3.14.4
@@ -14,20 +14,35 @@ dependencies:
   share_plus: ^13.3.1
   file_picker: ^13.6.3
   http: ^1.7.0
+  archive: ^4.8.0
+  image_picker: ^1.2.4
+  google_mlkit_text_recognition: ^1.0.3
 
 dev_dependencies:
   flutter_test:
+    sdk: flutter
+  integration_test:
     sdk: flutter
   flutter_lints: ^6.0.0
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/books/
   fonts:
-    - family: Fraunces
+    - family: Londrina
       fonts:
-        - asset: assets/fonts/Fraunces.ttf
-        - asset: assets/fonts/Fraunces-Italic.ttf
-          style: italic
-    - family: Inter
+        - asset: assets/fonts/LondrinaSolid-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/LondrinaSolid-Black.ttf
+          weight: 900
+    - family: Alegreya
       fonts:
-        - asset: assets/fonts/Inter.ttf
+        - asset: assets/fonts/AlegreyaSans-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/AlegreyaSans-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/AlegreyaSans-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/AlegreyaSans-ExtraBold.ttf
+          weight: 800

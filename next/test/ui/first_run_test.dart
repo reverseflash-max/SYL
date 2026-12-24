@@ -1,0 +1,203 @@
+// The five things a first-time reader has to manage without being told how,
+// on a small phone, a normal one, and one with large text.
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:syl_next/core/model.dart';
+import 'package:syl_next/core/store.dart';
+import 'package:syl_next/main.dart';
+import 'package:syl_next/ui/map_view.dart';
+import 'package:syl_next/ui/widgets.dart';
+
+import '../fonts.dart';
+
+Finder field(String label) => find.descendant(
+    of: find.byWidgetPredicate((w) => w is Field && w.label == label), matching: find.byType(TextField));
+Finder slab(String label) => find.byWidgetPredicate((w) => w is Slab && w.label == label);
+Finder said(String s) => find.byWidgetPredicate((w) => w is Slab && w.semantics == s);
+
+Offset faceOf(WidgetTester t, Store s, String name) {
+  final p = s.lib.people.lastWhere((p) => p.name == name);
+  final m = t.state<MapViewState>(find.byType(MapView));
+  return t.getTopLeft(find.byType(MapView)) + m.toScreen(Offset(p.x!, p.y!));
+}
+
+void main() {
+  setUpAll(loadAppFonts);
+
+  Future<Store> start(WidgetTester t, Size size, double scale, Dark dark) async {
+    t.view
+      ..physicalSize = size
+      ..devicePixelRatio = 1;
+    t.platformDispatcher.textScaleFactorTestValue = scale;
+    addTearDown(t.view.reset);
+    addTearDown(t.platformDispatcher.clearAllTestValues);
+    final s = Store(persist: false);
+    await s.load();
+    s.updateSettings((x) => x.dark = dark);
+    await t.pumpWidget(SylApp(store: s));
+    await t.pumpAndSettle();
+    return s;
+  }
+
+  for (final (name, size, scale, dark) in const [
+    ('small phone', Size(320, 568), 1.0, Dark.never),
+    ('phone', Size(390, 844), 1.0, Dark.always),
+    ('large text', Size(360, 720), 1.6, Dark.never),
+    ('tablet', Size(900, 1200), 1.0, Dark.never),
+  ]) {
+    testWidgets('first run, $name', (t) async {
+      final s = await start(t, size, scale, dark);
+
+      // Add a book.
+      await t.scrollUntilVisible(slab('Add a book'), 200, scrollable: find.byType(Scrollable).first);
+      await t.ensureVisible(slab('Add a book'));
+      await t.pumpAndSettle();
+      await t.tap(slab('Add a book'));
+      await t.pumpAndSettle();
+      await t.enterText(field('Title'), 'Mistborn');
+      await t.pumpAndSettle();
+      await t.tap(slab('Start the map'));
+      await t.pumpAndSettle();
+      expect(find.text('Who have you met so far?'), findsOneWidget);
+      final b = s.lib.books.last;
+
+      // Someone new, from a sentence with no capitals.
+      await t.tap(slab('Someone new'));
+      await t.pumpAndSettle();
+      await t.enterText(field('Name'), 'vin');
+      await t.enterText(field('What do you know so far?'), "thief, red hair, works for camon");
+      await t.pumpAndSettle();
+      expect(find.text('Vin works for Camon'), findsOneWidget);
+      await t.tap(slab('Put Vin on the map'));
+      await t.pumpAndSettle();
+      expect(s.cast(b).people.map((p) => p.name).toSet(), {'Vin', 'Camon'});
+      expect(find.text('Vin'), findsWidgets);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+
+      // Just a name.
+      await t.tap(slab('Someone new'));
+      await t.pumpAndSettle();
+      await t.enterText(field('Name'), 'Kelsier');
+      await t.pumpAndSettle();
+      await t.tap(slab('Put Kelsier on the map'));
+      await t.pumpAndSettle();
+
+      // Connect the two by tapping the other one's face.
+      await t.tap(slab('Connect'));
+      await t.pumpAndSettle();
+      await t.tapAt(faceOf(t, s, 'Vin'));
+      await t.pumpAndSettle();
+      expect(slab('Connect them'), findsOneWidget);
+      await t.ensureVisible(find.widgetWithText(Pick, 'Work'));
+      await t.tap(find.widgetWithText(Pick, 'Work'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.widgetWithText(Pick, 'mentor'));
+      await t.tap(find.widgetWithText(Pick, 'mentor'));
+      await t.pumpAndSettle();
+      await t.tap(slab('Connect them'));
+      await t.pumpAndSettle();
+      final vin = s.lib.people.lastWhere((p) => p.name == 'Vin'), kel = s.lib.people.lastWhere((p) => p.name == 'Kelsier');
+      expect(s.tieBetween(vin.id, kel.id)!.states.single.label, 'mentor');
+
+      // Later it changes, and the earlier state is kept.
+      s.setChapter(b, 5);
+      await t.pumpAndSettle();
+      final edit = find.byTooltip('Change how they are connected');
+      await t.scrollUntilVisible(edit, 60, scrollable: find.byType(Scrollable).last);
+      await t.pumpAndSettle();
+      await t.tap(edit.first);
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.widgetWithText(Pick, 'Enemies'));
+      await t.tap(find.widgetWithText(Pick, 'Enemies'));
+      await t.pumpAndSettle();
+      await t.tap(slab('Save'));
+      await t.pumpAndSettle();
+      expect(s.tieBetween(vin.id, kel.id)!.states.map((x) => x.type), [TieType.serves, TieType.enemy]);
+
+      // Look someone up in the full library.
+      for (var i = 0; i < 6 && find.byTooltip('Settings').evaluate().isEmpty; i++) {
+        await t.binding.handlePopRoute();
+        await t.pumpAndSettle();
+      }
+      await t.scrollUntilVisible(find.text('The Fellowship of the Ring'), -200, scrollable: find.byType(Scrollable).first);
+      await t.pumpAndSettle();
+      await t.tap(find.text('The Fellowship of the Ring'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Find someone'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField), 'innkeeper');
+      await t.pumpAndSettle();
+      await t.tap(find.textContaining('Barliman Butterbur'));
+      await t.pumpAndSettle();
+      expect(find.text('Fat bald innkeeper. Forgets letters'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+  }
+
+  testWidgets('every screen opens with large text on a small phone', (t) async {
+    final s = await start(t, const Size(320, 600), 1.8, Dark.always);
+    Future<void> back() async {
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+    }
+
+    await t.tap(find.text('Everyone you met'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('people in'), findsOneWidget);
+    await back();
+    await t.tap(find.byTooltip('Settings'));
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.widgetWithText(Pick, 'On'), 200, scrollable: find.byType(Scrollable).last);
+    await t.tap(find.widgetWithText(Pick, 'On'));
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.text('Good to know'), 200, scrollable: find.byType(Scrollable).first);
+    await back();
+    await t.tap(find.text('Pride and Prejudice'));
+    await t.pumpAndSettle();
+
+    // Finishing a chapter finds who was new in it.
+    await t.tap(said('You are on chapter 2. Change'));
+    await t.pumpAndSettle();
+    await t.runAsync(() async {
+      await t.tap(slab('Finished chapter 3'));
+      for (var i = 0; i < 60 && find.text('New in chapter 3').evaluate().isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await t.pump(const Duration(milliseconds: 50));
+      }
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Mr. Darcy'), findsOneWidget);
+    await t.tap(find.textContaining('to the map'));
+    await t.pumpAndSettle(const Duration(seconds: 1));
+    expect(s.lib.people.any((p) => p.name == 'Mr. Darcy'), isTrue);
+
+    // Say what happened, in your own words.
+    await t.tap(said('Something happened'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'darcy insults lizzy at the ball');
+    await t.pumpAndSettle();
+    await t.tap(slab('Put it on the map'));
+    await t.pumpAndSettle();
+    expect(s.lib.notes.last.people.length, 2);
+
+    // Edit, look back.
+    await t.drag(find.byTooltip('Close'), const Offset(0, -300));
+    await t.pumpAndSettle();
+    await t.tap(slab('Edit'));
+    await t.pumpAndSettle();
+    await t.drag(find.byType(ListView).first, const Offset(0, -900));
+    await t.pumpAndSettle();
+    await back();
+    await back();
+    await t.tap(find.byTooltip('More'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Look back through the chapters'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('After chapter'), findsOneWidget);
+    await t.tap(find.text('Back to now'));
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+  });
+}

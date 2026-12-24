@@ -4,7 +4,7 @@
 // and telling it "ignore what you know" does not reliably stop it. So SYL
 // does not trust the model to behave. It checks the answer instead:
 //
-//   1. The model only ever sees notes the shield lets through (a Lens).
+//   1. The model only ever sees what you've put on the map yourself.
 //   2. It must answer as sentences, each citing the notes it came from.
 //   3. SYL drops every sentence that cites nothing, cites a note it was not
 //      given, or names someone or something that its cited notes never name.
@@ -15,8 +15,9 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'cast.dart';
 import 'model.dart';
-import 'shield.dart';
+import 'relations.dart';
 
 class GroundedSentence {
   GroundedSentence(this.text, this.noteIds);
@@ -53,28 +54,41 @@ Every sentence that states a fact must cite the note ids it comes from. Keep it 
 
 /// Which notes to send for a question. Notes about the entry first, then the
 /// most recent ones, capped so small local models can cope.
-List<Note> notesForQuestion(Lens lens, {String? entryId, int cap = 60}) {
+List<Note> notesForQuestion(Cast cast, {String? personId, int cap = 60}) {
   final picked = <Note>[];
-  if (entryId != null) picked.addAll(lens.view(entryId)?.notes ?? const []);
-  for (final n in lens.visibleNotes.reversed) {
+  // Descriptions and ties count as notes too: they are most of the map.
+  final people = [...cast.people]..sort((a, b) =>
+      (a.id == personId ? 0 : 1).compareTo(b.id == personId ? 0 : 1));
+  for (final p in people) {
+    if (p.about.isEmpty) continue;
+    picked.add(Note(id: 'about_${p.id}', bookId: p.bookId, chapter: p.chapter, text: '${p.name}: ${p.about}', people: [p.id]));
+  }
+  for (final t in cast.ties) {
+    final a = cast.person(t.tie.a), b = cast.person(t.tie.b);
+    if (a == null || b == null || t.now.label == 'seen with') continue;
+    if (personId != null && !t.tie.touches(personId)) continue;
+    picked.add(Note(id: 'tie_${t.tie.id}', bookId: t.now.bookId, chapter: t.now.chapter, text: tieSentence(t.now.label, a.name, b.name), people: [a.id, b.id]));
+  }
+  if (picked.length > cap ~/ 2) picked.removeRange(cap ~/ 2, picked.length);
+  if (personId != null) picked.addAll(cast.notesOf(personId));
+  for (final n in cast.notes.reversed) {
     if (picked.length >= cap) break;
     if (!picked.contains(n)) picked.add(n);
   }
-  if (picked.length > cap) return picked.sublist(picked.length - cap);
-  return picked;
+  return picked.take(cap).toList();
 }
 
-String buildUserPrompt(Lens lens, List<Note> notes, String question) {
+String buildUserPrompt(Cast cast, List<Note> notes, String question) {
   final b = StringBuffer()
-    ..writeln('Book: ${lens.book.title}')
+    ..writeln('Book: ${cast.book.title}')
     ..writeln(
-        'The reader has reached chapter ${lens.book.ribbon}${lens.book.chapters != null ? ' of ${lens.book.chapters}' : ''}.')
+        'The reader has reached chapter ${cast.book.chapter}${cast.book.chapters != null ? ' of ${cast.book.chapters}' : ''}.')
     ..writeln()
     ..writeln('Notes:');
   for (var i = 0; i < notes.length; i++) {
     final n = notes[i];
-    final bk = lens.worldBooks[n.bookId];
-    final where = bk != null && bk.id != lens.book.id
+    final bk = cast.lib.book(n.bookId);
+    final where = bk != null && bk.id != cast.book.id
         ? '${bk.title}, ch. ${n.chapter}'
         : 'ch. ${n.chapter}';
     b.writeln('N${i + 1} ($where): ${n.text}');
@@ -102,7 +116,7 @@ Set<String> _words(String text) => {
     };
 
 /// The check in step 3. Public so it can be tested without a model.
-GroundedAnswer verify(String raw, List<Note> notes, Lens lens) {
+GroundedAnswer verify(String raw, List<Note> notes) {
   final refs = {for (var i = 0; i < notes.length; i++) 'N${i + 1}': notes[i]};
 
   Map<String, Object?> data;
@@ -193,12 +207,12 @@ Uri chatUri(String base) {
 
 Future<GroundedAnswer> ask(
   Settings s,
-  Lens lens,
+  Cast cast,
   String question, {
-  String? entryId,
+  String? personId,
   http.Client? client,
 }) async {
-  final notes = notesForQuestion(lens, entryId: entryId);
+  final notes = notesForQuestion(cast, personId: personId);
   if (notes.isEmpty) {
     throw AiError('There are no notes to answer from yet.');
   }
@@ -219,7 +233,7 @@ Future<GroundedAnswer> ask(
               {'role': 'system', 'content': _system},
               {
                 'role': 'user',
-                'content': buildUserPrompt(lens, notes, question)
+                'content': buildUserPrompt(cast, notes, question)
               },
             ],
           }),
@@ -232,7 +246,7 @@ Future<GroundedAnswer> ask(
     final body = jsonDecode(utf8.decode(res.bodyBytes)) as Map;
     final content =
         ((body['choices'] as List).first as Map)['message']['content'] as String;
-    return verify(content, notes, lens);
+    return verify(content, notes);
   } on AiError {
     rethrow;
   } catch (e) {

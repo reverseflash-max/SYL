@@ -2,13 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../core/ai.dart' show chatUri;
+import '../core/ai.dart';
 import '../core/model.dart';
 import '../core/store.dart';
 import 'theme.dart';
@@ -21,17 +21,21 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  late final Store store;
-  late final TextEditingController _url, _key, _model;
-  String? testResult;
+  final _url = TextEditingController(), _key = TextEditingController(), _model = TextEditingController();
+  bool _ready = false;
+  String? _test;
+
+  Store get store => StoreScope.read(context);
 
   @override
-  void initState() {
-    super.initState();
-    store = StoreScope.read(context);
-    _url = TextEditingController(text: store.lib.settings.aiUrl);
-    _key = TextEditingController(text: store.lib.settings.aiKey);
-    _model = TextEditingController(text: store.lib.settings.aiModel);
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_ready) return;
+    _ready = true;
+    final s = store.lib.settings;
+    _url.text = s.aiUrl;
+    _key.text = s.aiKey;
+    _model.text = s.aiModel;
   }
 
   @override
@@ -42,225 +46,118 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.dispose();
   }
 
-  void _saveAi() => store.updateSettings((s) {
-        s.aiUrl = _url.text.trim();
-        s.aiKey = _key.text.trim();
-        s.aiModel = _model.text.trim();
-      });
+  void _saveAi(String _) => store.updateSettings((s) => s
+    ..aiUrl = _url.text.trim()
+    ..aiKey = _key.text.trim()
+    ..aiModel = _model.text.trim());
 
-  Future<void> _test() async {
-    _saveAi();
-    setState(() => testResult = 'Checking…');
+  Future<void> _tryIt() async {
+    setState(() => _test = 'Trying…');
+    String said;
     try {
-      final chat = chatUri(_url.text);
-      final models = chat.replace(path: chat.path.replaceAll('/chat/completions', '/models'));
-      final res = await http.get(models, headers: {
+      final u = chatUri(_url.text);
+      final res = await http.get(u.replace(path: u.path.replaceFirst('/chat/completions', '/models')), headers: {
         if (_key.text.trim().isNotEmpty) 'Authorization': 'Bearer ${_key.text.trim()}',
-      }).timeout(const Duration(seconds: 10));
-      setState(() => testResult = res.statusCode == 200
-          ? 'Connected. ${_modelCount(res.body)}'
-          : 'The server answered ${res.statusCode}.');
+      }).timeout(const Duration(seconds: 8));
+      said = res.statusCode == 200 ? 'It works.' : 'The server answered ${res.statusCode}.';
     } catch (_) {
-      setState(() => testResult = "Couldn't reach it. Is the server running and on this Wi-Fi?");
+      said = "Couldn't reach it. Is it running, and on this Wi-Fi?";
     }
-  }
-
-  String _modelCount(String body) {
-    try {
-      final n = ((jsonDecode(body) as Map)['data'] as List).length;
-      return n == 1 ? '1 model available.' : '$n models available.';
-    } catch (_) {
-      return '';
-    }
+    if (mounted) setState(() => _test = said);
   }
 
   Future<void> _export() async {
-    final messenger = ScaffoldMessenger.of(context);
-    final text = store.exportJson();
-    if (kIsWeb) {
-      messenger.showSnackBar(const SnackBar(content: Text('Backups work in the phone app.')));
-      return;
+    if (kIsWeb) return showSlip(context, 'Backups work in the phone app.');
+    try {
+      final day = DateTime.now().toIso8601String().substring(0, 10);
+      final f = File('${(await getTemporaryDirectory()).path}/syl-$day.json');
+      await f.writeAsString(store.exportJson());
+      await SharePlus.instance.share(ShareParams(files: [XFile(f.path, mimeType: 'application/json')]));
+    } catch (_) {
+      if (mounted) showSlip(context, "Couldn't make the backup.");
     }
-    final dir = await getTemporaryDirectory();
-    final d = DateTime.now();
-    final name =
-        'syl-backup-${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}.json';
-    final f = File('${dir.path}/$name');
-    await f.writeAsString(text);
-    await SharePlus.instance.share(ShareParams(
-      files: [XFile(f.path, mimeType: 'application/json')],
-      subject: 'SYL backup',
-    ));
   }
 
   Future<void> _import() async {
-    final messenger = ScaffoldMessenger.of(context);
-    final picked = await FilePicker.pickFiles();
-    if (picked.isEmpty) return;
-    final bytes = await picked.first.readAsBytes();
     try {
-      final r = store.importJson(utf8.decode(bytes));
-      messenger.showSnackBar(SnackBar(
-          content: Text(r.total == 0
-              ? 'Nothing new in that backup.'
-              : 'Merged: ${r.books} books, ${r.notes} notes, ${r.entries} entries.')));
+      final picked = await FilePicker.pickFiles();
+      if (picked.isEmpty) return;
+      final n = store.importJson(utf8.decode(await picked.first.readAsBytes()));
+      if (!mounted) return;
+      showSlip(context, n == 0 ? 'Nothing new in that backup.' : 'Added what was new.', onUndo: n == 0 ? null : store.undo);
     } catch (_) {
-      messenger.showSnackBar(const SnackBar(content: Text("That file isn't a SYL backup.")));
+      if (mounted) showSlip(context, "That file isn't a SYL backup.");
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final s = Syl.of(context);
-    final st = StoreScope.of(context).lib.settings;
+    final p = Paper.of(context);
+    final live = StoreScope.of(context);
+    final st = live.lib.settings;
+    Widget head(String s) => Padding(
+          padding: const EdgeInsets.only(top: 30, bottom: 6),
+          child: Semantics(header: true, child: Text(s, style: sign(27, color: p.ink))),
+        );
+    Widget say(String s) =>
+        Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(s, style: text(18.5, color: p.ink)));
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: s.bg,
-        surfaceTintColor: Colors.transparent,
-        title: Text('Settings', style: serif(22, weight: 450, color: s.ink)),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
-        children: [
-          const SectionLabel('Look'),
-          SegmentedButton<ThemeChoice>(
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(value: ThemeChoice.system, label: Text('Auto')),
-              ButtonSegment(value: ThemeChoice.ink, label: Text('Ink')),
-              ButtonSegment(value: ThemeChoice.paper, label: Text('Paper')),
-            ],
-            selected: {st.theme},
-            onSelectionChanged: (v) => store.updateSettings((x) => x.theme = v.first),
-          ),
-          const SizedBox(height: 28),
-          const SectionLabel('Your data'),
-          Text(
-            'Everything lives on this phone, in one file. Back it up to Drive, email or your PC '
-            'with Export. Import merges a backup in: the newer edit of anything wins, and nothing is lost.',
-            style: sans(14.5, color: s.dim, height: 1.5),
-          ),
-          const SizedBox(height: 12),
-          Row(children: [
-            Expanded(
-              child: FilledButton.icon(
-                onPressed: _export,
-                icon: const Icon(Icons.ios_share_rounded, size: 20),
-                label: const Text('Export'),
-              ),
+      body: SafeArea(
+        bottom: false,
+        child: Column(children: [
+          const PageTop('Settings'),
+          Expanded(
+            child: Narrow(
+              fill: true,
+              child: ListView(padding: const EdgeInsets.fromLTRB(18, 0, 18, 60), children: [
+                head('Night'),
+                say('Every book keeps its own colour. At night the same colours go dark.'),
+                Wrap(spacing: 7, runSpacing: 7, children: [
+                  for (final d in Dark.values)
+                    Pick(const ['Like the phone', 'Always dark', 'Always light'][d.index],
+                        on: st.dark == d, onTap: () => store.updateSettings((s) => s.dark = d)),
+                ]),
+                head('Your maps'),
+                say('Everything is kept in one file on this phone. A backup has all your people and notes, but not the book files you added.'),
+                Row(children: [
+                  Expanded(child: Slab('Back up', strong: true, onTap: _export)),
+                  const SizedBox(width: 8),
+                  Expanded(child: Slab('Open a backup', onTap: _import)),
+                ]),
+                head('Sample books'),
+                say('Six filled-in books to look around in, with a big map of The Fellowship of the Ring. They never mix with yours.'),
+                Slab(live.hasSamples ? 'Clear them away' : 'Put them on the shelf',
+                    onTap: live.hasSamples ? store.removeSamples : store.addSamples),
+                head('AI, only if you want it'),
+                say('Off unless you turn it on. Finding people, drawing them and connecting them all happen on the phone without it.'),
+                say('What it adds is answers to questions, from your own map only. A model that has read the book will happily spoil it, so SYL checks every sentence and throws out anything your map doesn’t back up. It can still get things wrong.'),
+                Wrap(spacing: 7, runSpacing: 7, children: [
+                  Pick('Off', on: !st.aiEnabled, onTap: () => store.updateSettings((s) => s.aiEnabled = false)),
+                  Pick('On', on: st.aiEnabled, onTap: () => store.updateSettings((s) => s.aiEnabled = true)),
+                ]),
+                if (st.aiEnabled) ...[
+                  const SizedBox(height: 14),
+                  Field(controller: _url, label: 'Server address', hint: 'http://192.168.1.20:1234', keyboard: TextInputType.url, caps: TextCapitalization.none, onChanged: _saveAi),
+                  const SizedBox(height: 4),
+                  say('LM Studio, Ollama, OpenRouter, or anything that speaks the OpenAI format. Your question and your notes are sent there.'),
+                  Field(controller: _key, label: 'Key, if it needs one', secret: true, caps: TextCapitalization.none, onChanged: _saveAi),
+                  const SizedBox(height: 4),
+                  say('Stays on this phone. Never in a backup.'),
+                  Field(controller: _model, label: 'Model', hint: 'Leave empty for whatever is loaded', caps: TextCapitalization.none, onChanged: _saveAi),
+                  const SizedBox(height: 14),
+                  Row(children: [
+                    Slab('Try it', onTap: st.aiUrl.isEmpty ? null : _tryIt),
+                    const SizedBox(width: 14),
+                    if (_test != null) Expanded(child: Label(_test!)),
+                  ]),
+                ],
+                head('Good to know'),
+                say('Hold a face to drag it somewhere else. It stays where you put it.'),
+                say('In another reading app, select a name or a passage, choose Share, and pick SYL 2 to send it here.'),
+              ]),
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(backgroundColor: s.raised, foregroundColor: s.ink),
-                onPressed: _import,
-                icon: const Icon(Icons.download_rounded, size: 20),
-                label: const Text('Import'),
-              ),
-            ),
-          ]),
-          const SizedBox(height: 32),
-          const SectionLabel('Sample library'),
-          Text(
-            store.sampleMode
-                ? 'You\'re in the sample library. Going back throws it away and brings yours back exactly as it was.'
-                : 'Five books with notes, a Codex and a year of reading, to see SYL full. '
-                    'Your own library is set aside while you look, and comes back untouched.',
-            style: sans(14.5, color: s.dim, height: 1.5),
           ),
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(backgroundColor: s.raised, foregroundColor: s.ink),
-            onPressed: () async {
-              final nav = Navigator.of(context);
-              if (store.sampleMode) {
-                await store.leaveSample();
-              } else {
-                await store.trySample();
-              }
-              nav.popUntil((r) => r.isFirst);
-            },
-            icon: Icon(store.sampleMode ? Icons.undo_rounded : Icons.auto_stories_outlined, size: 20),
-            label: Text(store.sampleMode ? 'Back to my library' : 'Look around the sample library'),
-          ),
-          const SizedBox(height: 32),
-          const SectionLabel('AI (optional)'),
-          Container(
-            padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
-            decoration: BoxDecoration(color: s.surface, borderRadius: BorderRadius.circular(16)),
-            child: Row(children: [
-              Expanded(
-                child: Text('Ask your notes', style: sans(16, weight: 600, color: s.ink)),
-              ),
-              Switch(
-                value: st.aiEnabled,
-                onChanged: (v) => store.updateSettings((x) => x.aiEnabled = v),
-              ),
-            ]),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            'Off by default, and nothing else in SYL needs it. When on, it answers questions '
-            'using only the notes you can see. Every sentence has to cite your notes, and '
-            'SYL deletes any sentence that names something your notes never mention, '
-            'because that came from the model\'s memory of the book.',
-            style: sans(14.5, color: s.dim, height: 1.5),
-          ),
-          if (st.aiEnabled) ...[
-            const SizedBox(height: 16),
-            TextField(
-              controller: _url,
-              onChanged: (_) => _saveAi(),
-              keyboardType: TextInputType.url,
-              decoration: const InputDecoration(
-                labelText: 'Server address',
-                hintText: 'http://192.168.1.20:1234',
-                helperText: 'Any OpenAI-compatible server: LM Studio, Ollama, OpenRouter…',
-                helperMaxLines: 2,
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _key,
-              onChanged: (_) => _saveAi(),
-              obscureText: true,
-              decoration: const InputDecoration(
-                labelText: 'API key (if it needs one)',
-                helperText: 'Kept on this phone only. Never put in a backup.',
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _model,
-              onChanged: (_) => _saveAi(),
-              decoration: const InputDecoration(
-                labelText: 'Model (optional)',
-                helperText: 'Leave empty to use whatever the server has loaded.',
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(children: [
-              TextButton.icon(
-                onPressed: _test,
-                icon: const Icon(Icons.wifi_tethering_rounded, size: 20),
-                label: const Text('Test connection'),
-              ),
-              const SizedBox(width: 8),
-              if (testResult != null)
-                Expanded(child: Text(testResult!, style: sans(14, color: s.dim))),
-            ]),
-          ],
-          const SizedBox(height: 36),
-          Center(
-            child: Column(children: [
-              const RibbonTail(width: 10, length: 30),
-              const SizedBox(height: 10),
-              Text('SYL 2', style: serif(18, weight: 500, italic: true, color: s.ink)),
-              Text('Rebuilt from a blank page, December 2026.',
-                  style: sans(13, color: s.faint)),
-            ]),
-          ),
-        ],
+        ]),
       ),
     );
   }

@@ -5,100 +5,129 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:path_provider/path_provider.dart';
 
-import 'mentions.dart';
+import 'book_text.dart';
+import 'cast.dart';
+import 'layout.dart';
+import 'patchwork.dart';
+import 'migrate.dart';
 import 'model.dart';
+import 'names.dart';
+import 'relations.dart';
 import 'sample.dart';
-import 'shield.dart';
+import 'understand.dart';
 
-/// What saving a note did, so the screen can offer the next step.
-class NoteResult {
-  NoteResult(this.note, this.created, this.unknown);
-  final Note note;
+/// Someone the book's own text (or a photo of it) mentions, not yet on the map.
+class Newcomer {
+  Newcomer(this.name, {this.alsoCalled = const [], this.kind = Kind.person, this.count = 1, this.snippet = '', this.chapter = 1, this.with_ = const {}});
+  String name;
+  final List<String> alsoCalled;
+  Kind kind;
+  final int count;
+  final String snippet;
+  final int chapter;
 
-  /// Entries made because the note named them with @.
-  final List<Entry> created;
-
-  /// Capitalised words that might be new names: "New here? Bree, Strider".
-  final List<String> unknown;
-}
-
-class MergeReport {
-  int books = 0, notes = 0, entries = 0, events = 0;
-  int get total => books + notes + entries + events;
+  /// Name -> how many paragraphs they share.
+  final Map<String, int> with_;
 }
 
 class Store extends ChangeNotifier {
-  Store({Library? library, this.persist = true})
-      : lib = library ?? Library();
+  Store({Library? library, this.persist = true}) : lib = library ?? Library();
 
   Library lib;
   final bool persist;
-  bool loaded = false;
 
   /// Set when the data file couldn't be read. It is kept beside the new one.
   String? recoveredFrom;
 
-  /// Set when the last save failed (a full disk, say). Cleared by the next
-  /// save that works.
+  /// Set when the last save failed (a full disk, say).
   String? saveError;
 
+  Directory? _dir;
   File? _file;
   File? _secret;
-
-  /// While you look around the sample library, your own library waits here,
-  /// untouched, until you go back to it.
-  File? _mine;
-  String? _mineInMemory;
-  bool sampleMode = false;
   Future<void> _saving = Future.value();
+  final Map<String, BookIndex> _index = {};
 
   // ------------------------------------------------------------------ io
 
   Future<void> load() async {
-    if (!persist || kIsWeb) {
-      loaded = true;
-      notifyListeners();
-      return;
-    }
-    final dir = await getApplicationDocumentsDirectory();
-    _file = File('${dir.path}/syl.json');
-    _secret = File('${dir.path}/syl_secret.json');
-    _mine = File('${dir.path}/syl_mine.json');
-    sampleMode = await _mine!.exists();
-    var key = '';
-    try {
-      if (await _secret!.exists()) {
-        key = ((jsonDecode(await _secret!.readAsString()) as Map)['ai_key']
-                as String?) ??
-            '';
-      }
-    } catch (_) {}
-    try {
-      if (await _file!.exists()) {
-        final raw = await _file!.readAsString();
-        lib = Library.fromJson(
-            (jsonDecode(raw) as Map).cast<String, Object?>(),
-            aiKey: key);
-      }
-    } catch (_) {
-      // Never save over a file we couldn't read. Keep it, start clean.
-      final stamp = DateTime.now().millisecondsSinceEpoch;
-      final kept = '${_file!.path}.unreadable-$stamp';
+    if (persist && !kIsWeb) {
+      final dir = _dir = await getApplicationDocumentsDirectory();
+      _file = File('${dir.path}/syl.json');
+      _secret = File('${dir.path}/syl_secret.json');
+      var key = '';
       try {
-        await _file!.rename(kept);
-        recoveredFrom = kept;
-      } catch (_) {
-        // Can't even move it aside: keep working in memory only, so it is
-        // never overwritten.
-        recoveredFrom = _file!.path;
-        _file = null;
+        if (await _secret!.exists()) {
+          key = ((jsonDecode(await _secret!.readAsString()) as Map)['ai_key'] as String?) ?? '';
+        }
+      } catch (_) {}
+      // The last version could be left in its sample library, with your own
+      // set aside. Bring yours back.
+      final aside = File('${dir.path}/syl_mine.json');
+      if (await aside.exists()) {
+        try {
+          if (await _file!.exists()) await _file!.rename('${dir.path}/syl_old_sample.json');
+          await aside.rename(_file!.path);
+        } catch (_) {}
       }
-      lib = Library(settings: Settings(aiKey: key));
+      try {
+        if (await _file!.exists()) {
+          final raw = (jsonDecode(await _file!.readAsString()) as Map).cast<String, Object?>();
+          lib = Library.fromJson(raw, aiKey: key);
+          if (needsMigration(raw)) {
+            await _file!.copy('${dir.path}/syl_before_map.json');
+            migrate(lib);
+          }
+        }
+      } catch (_) {
+        // Never save over a file we couldn't read. Keep it, start clean.
+        final kept = '${_file!.path}.unreadable-${DateTime.now().millisecondsSinceEpoch}';
+        try {
+          await _file!.rename(kept);
+          recoveredFrom = kept;
+        } catch (_) {
+          recoveredFrom = _file!.path;
+          _file = null;
+        }
+        lib = Library(settings: Settings(aiKey: key));
+      }
     }
-    loaded = true;
-    notifyListeners();
+    if (!lib.settings.samplesAdded) {
+      lib.settings.samplesAdded = true;
+      addSamples();
+    }
+    for (final b in lib.books) {
+      arrange(b, save: false);
+    }
+    _changed();
+  }
+
+  void addSamples() {
+    final s = sampleLibrary();
+    for (final b in s.books) {
+      if (lib.book(b.id) == null) lib.books.add(b);
+      lib.deleted.remove(b.id);
+    }
+    lib.people.addAll(s.people.where((p) => lib.person(p.id) == null));
+    lib.ties.addAll(s.ties.where((t) => lib.tie(t.id) == null));
+    lib.notes.addAll(s.notes.where((n) => lib.note(n.id) == null));
+    if (!lib.events.any((e) => lib.book(e.bookId)?.sample ?? false)) lib.events.addAll(s.events);
+    for (final b in s.books) {
+      arrange(b, save: false);
+    }
+    _changed();
+  }
+
+  bool get hasSamples => lib.books.any((b) => b.sample);
+
+  void removeSamples() {
+    for (final b in [...lib.books.where((b) => b.sample)]) {
+      _dropBook(b, remember: false);
+    }
+    _changed();
   }
 
   /// Saves run one after another, each writing a temp file and renaming it
@@ -106,7 +135,7 @@ class Store extends ChangeNotifier {
   void _changed() {
     notifyListeners();
     if (!persist || kIsWeb || _file == null) return;
-    final text = const JsonEncoder.withIndent(' ').convert(lib.toJson());
+    final text = jsonEncode(lib.toJson());
     final secret = jsonEncode({'ai_key': lib.settings.aiKey});
     _saving = _saving.then((_) async {
       final tmp = File('${_file!.path}.tmp');
@@ -124,36 +153,47 @@ class Store extends ChangeNotifier {
   }
 
   Future<void> flush() => _saving;
+  String exportJson() => const JsonEncoder.withIndent(' ').convert(lib.toJson());
 
-  String exportJson() =>
-      const JsonEncoder.withIndent(' ').convert(lib.toJson());
+  /// One step back, for the Undo that follows anything that removes.
+  String? _before;
+  void _remember() => _before = jsonEncode(lib.toJson());
+  void undo() {
+    if (_before == null) return;
+    final key = lib.settings.aiKey;
+    lib = Library.fromJson((jsonDecode(_before!) as Map).cast<String, Object?>(), aiKey: key);
+    _before = null;
+    _changed();
+  }
 
   // --------------------------------------------------------------- books
 
-  /// The book you're in the middle of: the most recently opened one you are
-  /// reading.
-  Book? get currentBook {
-    final reading =
-        lib.books.where((b) => b.status == BookStatus.reading).toList();
-    if (reading.isEmpty) return null;
-    reading.sort((a, b) => (b.lastOpenedAt ?? b.addedAt)
-        .compareTo(a.lastOpenedAt ?? a.addedAt));
-    return reading.first;
+  List<Book> get shelf {
+    final l = [...lib.books];
+    int rank(Book b) => switch (b.status) {
+          BookStatus.reading => 0,
+          BookStatus.upNext => 1,
+          BookStatus.finished => 2,
+        };
+    l.sort((a, b) {
+      final r = rank(a).compareTo(rank(b));
+      if (r != 0) return r;
+      final x = b.finishedAt ?? b.lastOpenedAt ?? b.addedAt, y = a.finishedAt ?? a.lastOpenedAt ?? a.addedAt;
+      return x.compareTo(y);
+    });
+    return l;
   }
 
-  List<Book> booksWith(BookStatus s) {
-    final list = lib.books.where((b) => b.status == s).toList();
-    if (s == BookStatus.finished) {
-      list.sort((a, b) => (b.finishedAt ?? b.addedAt)
-          .compareTo(a.finishedAt ?? a.addedAt));
-    } else {
-      list.sort((a, b) => (b.lastOpenedAt ?? b.addedAt)
-          .compareTo(a.lastOpenedAt ?? a.addedAt));
+  /// The paper used least so far, for the next book.
+  int get freeHue {
+    final n = List.filled(6, 0);
+    for (final b in lib.books) {
+      n[b.hue % 6] += b.sample ? 1 : 2;
     }
-    return list;
+    return n.indexOf(n.reduce((a, b) => a < b ? a : b));
   }
 
-  Lens lens(Book b) => Lens(lib, b);
+  Cast cast(Book b, {int? asOf}) => Cast(lib, b, asOf: asOf);
 
   Book addBook({
     required String title,
@@ -161,8 +201,9 @@ class Store extends ChangeNotifier {
     int? chapters,
     String? series,
     int seriesIndex = 1,
-    BookStatus status = BookStatus.reading,
-    String? coverUrl,
+    int chapter = 0,
+    int? hue,
+    BookIndex? text,
   }) {
     final b = Book(
       id: newId('b'),
@@ -171,11 +212,12 @@ class Store extends ChangeNotifier {
       chapters: (chapters ?? 0) > 0 ? chapters : null,
       series: (series?.trim().isEmpty ?? true) ? null : series!.trim(),
       seriesIndex: seriesIndex,
-      status: status,
-      coverUrl: coverUrl,
-      startedAt: status == BookStatus.reading ? DateTime.now() : null,
+      hue: hue ?? freeHue,
+      lastOpenedAt: DateTime.now(),
     );
     lib.books.add(b);
+    if (text != null) _attach(b, text);
+    if (chapter > 0) setChapter(b, chapter, log: false);
     _changed();
     return b;
   }
@@ -184,227 +226,533 @@ class Store extends ChangeNotifier {
     final oldWorld = b.world;
     edit(b);
     if ((b.chapters ?? 1) <= 0) b.chapters = null;
-    // Moving a book into (or out of) a series takes its Codex along, unless
-    // another book still writes into the old one.
-    if (b.world != oldWorld && !lib.books.any((x) => x.world == oldWorld)) {
-      for (final e in lib.entries) {
-        if (e.world == oldWorld) e.world = b.world;
+    b.editedAt = DateTime.now();
+    if (b.world != oldWorld) {
+      final shared = lib.books.any((x) => x.world == oldWorld);
+      for (final p in lib.people) {
+        // Moving into a series takes this book's people along.
+        if (p.world == oldWorld && (!shared || p.bookId == b.id)) p.world = b.world;
       }
     }
-    if (b.chapters != null && b.ribbon > b.chapters!) b.ribbon = b.chapters!;
     _changed();
   }
 
-  /// Deleting a book takes its notes with it, and entries nothing else uses.
   void deleteBook(Book b) {
-    final now = DateTime.now();
-    lib.books.remove(b);
-    lib.deleted[b.id] = now;
-    lib.notes.removeWhere((n) {
-      if (n.bookId != b.id) return false;
-      lib.deleted[n.id] = now;
-      return true;
-    });
-    final stillUsed = {for (final x in lib.books) x.world};
-    for (final e in lib.entries) {
-      if (e.bookId != b.id || !stillUsed.contains(e.world)) continue;
-      // Re-home it on the earliest remaining book of the series.
-      final rest = lib.books.where((x) => x.world == e.world).toList()
-        ..sort((p, q) => p.seriesIndex.compareTo(q.seriesIndex));
-      e.bookId = rest.first.id;
-      e.chapter = 1;
-    }
-    lib.entries.removeWhere((e) {
-      if (stillUsed.contains(e.world)) return false;
-      lib.deleted[e.id] = now;
-      return true;
-    });
+    _remember();
+    _dropBook(b);
     _changed();
   }
 
-  /// Opening a book. Returns true when it's been long enough that a
-  /// "Previously" recap is worth showing.
-  bool openBook(Book b) {
-    final last = b.lastOpenedAt;
+  void _dropBook(Book b, {bool remember = true}) {
+    final now = DateTime.now();
+    void gone(String id) {
+      if (remember) lib.deleted[id] = now;
+    }
+
+    lib.books.remove(b);
+    gone(b.id);
+    final out = {for (final p in lib.people) if (p.bookId == b.id) p.id};
+    lib.people.removeWhere((p) => out.contains(p.id));
+    lib.ties.removeWhere((t) => out.contains(t.a) || out.contains(t.b));
+    lib.notes.removeWhere((n) => n.bookId == b.id);
+    lib.events.removeWhere((e) => e.bookId == b.id && b.sample);
+    out.forEach(gone);
+    _index.remove(b.id);
+    if (_dir != null) {
+      final f = File('${_dir!.path}/names_${b.id}.json');
+      unawaited(() async {
+        try {
+          if (await f.exists()) await f.delete();
+        } catch (_) {}
+      }());
+    }
+  }
+
+  void opened(Book b) {
     b.lastOpenedAt = DateTime.now();
     _changed();
-    return last != null &&
-        DateTime.now().difference(last) > const Duration(hours: 16);
   }
 
-  /// Moves the ribbon. Forward moves are logged as reading.
-  void setRibbon(Book b, int chapter) {
-    final max = (b.chapters ?? 0) > 0 ? b.chapters : null;
-    final to = chapter.clamp(0, max ?? 99999);
-    if (to == b.ribbon) return;
-    if (to > b.ribbon) {
-      lib.events.add(ReadEvent(bookId: b.id, from: b.ribbon, to: to));
+  /// You've read up to here.
+  void setChapter(Book b, int chapter, {bool log = true}) {
+    final to = chapter.clamp(0, b.chapters ?? 9999);
+    if (to == b.chapter) return;
+    if (to > b.chapter) {
+      if (log) lib.events.add(ReadEvent(bookId: b.id, from: b.chapter, to: to));
     } else {
-      // Moving back undoes reading logged for those chapters today, so a
-      // slip of the thumb doesn't count as reading.
-      _unlog(b, to);
+      // Stepping back undoes today's reading of those chapters, so a slip of
+      // the thumb doesn't count.
+      for (var i = lib.events.length - 1; i >= 0; i--) {
+        final e = lib.events[i];
+        if (e.bookId != b.id) continue;
+        if (DateTime.now().difference(e.at) > const Duration(hours: 12)) break;
+        if (e.from >= to) {
+          lib.events.removeAt(i);
+        } else if (e.to > to) {
+          lib.events[i] = ReadEvent(bookId: e.bookId, from: e.from, to: to, at: e.at);
+        }
+      }
     }
-    if (b.status == BookStatus.upNext) {
-      b.status = BookStatus.reading;
-      b.startedAt ??= DateTime.now();
-    }
-    if (b.status == BookStatus.finished && max != null && to < max) {
+    b.chapter = to;
+    if (b.status == BookStatus.upNext) b.status = BookStatus.reading;
+    if (b.isFinished && to < (b.chapters ?? 0)) {
       b.status = BookStatus.reading;
       b.finishedAt = null;
     }
-    b.ribbon = to;
+    b.editedAt = DateTime.now();
     _changed();
   }
 
-  void _unlog(Book b, int to) {
-    for (var i = lib.events.length - 1; i >= 0; i--) {
-      final e = lib.events[i];
-      if (e.bookId != b.id) continue;
-      if (DateTime.now().difference(e.at) > const Duration(hours: 12)) break;
-      if (e.from >= to) {
-        lib.events.removeAt(i);
-      } else if (e.to > to) {
-        lib.events[i] = ReadEvent(bookId: e.bookId, from: e.from, to: to, at: e.at);
-      }
+  void finish(Book b, {int? rating}) {
+    if (b.chapters != null && b.chapter < b.chapters!) setChapter(b, b.chapters!);
+    b.status = BookStatus.finished;
+    b.finishedAt = DateTime.now();
+    b.rating = rating ?? b.rating;
+    b.editedAt = DateTime.now();
+    _changed();
+  }
+
+  // -------------------------------------------------- the book's own text
+
+  void _attach(Book b, BookIndex ix) {
+    _index[b.id] = ix;
+    b.hasText = true;
+    b.chapters ??= ix.chapters.length;
+    if (_dir != null) {
+      final f = File('${_dir!.path}/names_${b.id}.json');
+      unawaited(f.writeAsString(ix.toJson(), flush: true).then((_) {}, onError: (Object e) {
+        saveError = '$e';
+        notifyListeners();
+      }));
     }
   }
 
-  void finishBook(Book b, {int? rating}) {
-    if (b.chapters != null && b.ribbon < b.chapters!) {
-      lib.events.add(ReadEvent(bookId: b.id, from: b.ribbon, to: b.chapters!));
-      b.ribbon = b.chapters!;
+  void attachText(Book b, BookIndex ix) {
+    _attach(b, ix);
+    b.chapters = ix.chapters.length;
+    b.editedAt = DateTime.now();
+    _changed();
+  }
+
+  Future<BookIndex?> index(Book b) async {
+    if (!b.hasText) return null;
+    if (_index[b.id] != null) return _index[b.id];
+    try {
+      if (b.textAsset != null) {
+        final data = await rootBundle.load(b.textAsset!);
+        final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+        return _index[b.id] = await compute(_buildIndex, (bytes, b.textAsset!));
+      }
+      final f = File('${_dir!.path}/names_${b.id}.json');
+      return _index[b.id] = BookIndex.fromJson(await f.readAsString());
+    } catch (_) {
+      b.hasText = false;
+      _changed();
+      return null;
     }
-    b.status = BookStatus.finished;
-    b.finishedAt = DateTime.now();
-    if (rating != null) b.rating = rating;
+  }
+
+  /// People in the text up to where you are who aren't on the map. Never
+  /// looks past [upTo].
+  Future<List<Newcomer>> newcomers(Book b, {int from = 1, required int upTo}) async {
+    final ix = await index(b);
+    if (ix == null) return const [];
+    final known = _knownNames(b);
+    // Read everything up to here for who is who, then keep whoever turns up
+    // from chapter [from] on.
+    final all = ix.met(1, upTo);
+    final recent = {for (final f in ix.met(from, upTo)) ...{f.name, ...f.alsoCalled}};
+    final out = <Newcomer>[];
+    for (final f in all) {
+      if (![f.name, ...f.alsoCalled].any(recent.contains)) continue;
+      if (_isKnown(f, known)) continue;
+      var first = from;
+      for (var c = 1; c <= upTo && c <= ix.chapters.length; c++) {
+        if ([f.name, ...f.alsoCalled].any(ix.chapters[c - 1].names.containsKey)) {
+          first = c;
+          break;
+        }
+      }
+      out.add(Newcomer(f.name,
+          alsoCalled: f.alsoCalled.toList(),
+          kind: f.isPlace ? Kind.place : Kind.person,
+          count: f.count,
+          snippet: f.snippet,
+          chapter: first,
+          with_: f.with_));
+    }
+    return out;
+  }
+
+  /// The same, from a photographed page or a shared passage.
+  List<Newcomer> newcomersIn(Book b, String text) {
+    final known = _knownNames(b);
+    return [
+      for (final f in gather([scanText(text)]))
+        if (!_isKnown(f, known))
+          Newcomer(f.name,
+              alsoCalled: f.alsoCalled.toList(),
+              kind: f.isPlace ? Kind.place : Kind.person,
+              count: f.count,
+              snippet: f.snippet,
+              chapter: b.now,
+              with_: f.with_)
+    ];
+  }
+
+  Set<String> _knownNames(Book b) => {
+        for (final p in lib.people)
+          if (p.world == b.world)
+            for (final n in p.allNames) ...{n.toLowerCase(), shortName(n).toLowerCase()}
+      };
+
+  bool _isKnown(Found f, Set<String> known) =>
+      known.contains(f.name.toLowerCase()) || f.alsoCalled.any((n) => known.contains(n.toLowerCase()));
+
+  /// Puts everyone picked on the map, and ties together the ones who share
+  /// scenes: with each other, and with people already there.
+  List<Person> addNewcomers(Book b, List<Newcomer> list) {
+    _remember();
+    final added = <Person>[];
+    final byName = <String, Person>{
+      for (final p in lib.people)
+        if (p.world == b.world)
+          for (final n in p.allNames) n: p
+    };
+    final reach = lib.people.where((p) => p.world == b.world).toList();
+    for (final n in list) {
+      final p = Person(
+        id: newId('p'),
+        world: b.world,
+        name: n.name,
+        aliases: [...n.alsoCalled],
+        kind: n.kind,
+        bookId: b.id,
+        chapter: n.chapter,
+      );
+      lib.people.add(p);
+      added.add(p);
+      byName[n.name] = p;
+      for (final a in n.alsoCalled) {
+        byName.putIfAbsent(a, () => p);
+      }
+    }
+    for (final n in list) {
+      final me = byName[n.name]!;
+      final others = n.with_.entries.where((e) => byName[e.key] != null).toList()
+        ..sort((x, y) => y.value.compareTo(x.value));
+      // The few they're most often seen with, not everyone in the room.
+      for (final o in others.take(3)) {
+        final p = byName[o.key]!;
+        if (o.value < 2 && reach.length + list.length > 14) continue;
+        if (identical(p, me) || tieBetween(me.id, p.id) != null) continue;
+        if (me.kind == Kind.place && p.kind == Kind.place) continue;
+        lib.ties.add(Tie(id: newId('t'), a: me.id, b: p.id, states: [
+          TieState(bookId: b.id, chapter: n.chapter > p.chapter || p.bookId != b.id ? n.chapter : p.chapter,
+              type: TieType.met, label: 'seen with')
+        ]));
+      }
+    }
+    arrange(b, save: false);
+    _changed();
+    return added;
+  }
+
+  // -------------------------------------------------------------- people
+
+  Person? named(Book b, String name) {
+    final l = name.trim().toLowerCase();
+    return lib.people
+        .where((p) => p.world == b.world && p.allNames.any((n) => n.toLowerCase() == l))
+        .firstOrNull;
+  }
+
+  Person addPerson(Book b, String name,
+      {Kind kind = Kind.person, String about = '', String group = '', int? chapter, Map<String, int>? look}) {
+    final ch = chapter ?? b.now;
+    if (ch > b.chapter) setChapter(b, ch);
+    final p = Person(
+      id: newId('p'),
+      world: b.world,
+      name: tidyName(name),
+      kind: kind,
+      about: about.trim(),
+      group: group.trim(),
+      bookId: b.id,
+      chapter: ch,
+      look: look,
+    );
+    lib.people.add(p);
+    _changed();
+    return p;
+  }
+
+  void updatePerson(Person p, void Function(Person) edit) {
+    final g = p.group;
+    edit(p);
+    p.editedAt = DateTime.now();
+    if (g != p.group && !p.pinned) {
+      final b = lib.book(p.bookId);
+      p.x = p.y = null;
+      if (b != null) arrange(b, save: false);
+    }
+    _changed();
+  }
+
+  /// Rename a group everywhere, or empty the name to break it up.
+  void renameGroup(Book b, String from, String to) {
+    for (final p in lib.people) {
+      if (p.world == b.world && p.group == from) {
+        p.group = to.trim();
+        p.editedAt = DateTime.now();
+      }
+    }
+    _changed();
+  }
+
+  void move(Person p, double x, double y) {
+    p
+      ..x = x
+      ..y = y
+      ..pinned = true
+      ..editedAt = DateTime.now();
+    _changed();
+  }
+
+  /// Lets go of everyone and lays the map out afresh.
+  void tidy(Book b) {
+    _remember();
+    for (final p in lib.people) {
+      if (p.world != b.world) continue;
+      p
+        ..pinned = false
+        ..x = null
+        ..y = null;
+    }
+    arrange(b);
+  }
+
+  void deletePerson(Person p) {
+    _remember();
+    final now = DateTime.now();
+    lib.people.remove(p);
+    lib.deleted[p.id] = now;
+    lib.ties.removeWhere((t) {
+      if (!t.touches(p.id)) return false;
+      lib.deleted[t.id] = now;
+      return true;
+    });
+    for (final n in [...lib.notes]) {
+      if (!n.people.remove(p.id)) continue;
+      if (n.people.isEmpty) {
+        lib.notes.remove(n);
+        lib.deleted[n.id] = now;
+      }
+    }
+    _changed();
+  }
+
+  /// "Lizzy" and "Elizabeth" turned out to be one person.
+  void merge(Person keep, Person other) {
+    _remember();
+    for (final n in other.allNames) {
+      if (!keep.allNames.any((k) => k.toLowerCase() == n.toLowerCase())) keep.aliases.add(n);
+    }
+    if (keep.about.isEmpty) {
+      keep.about = other.about;
+    } else if (other.about.isNotEmpty && !keep.about.contains(other.about)) {
+      keep.about = '${keep.about}. ${other.about}';
+    }
+    if (keep.group.isEmpty) keep.group = other.group;
+    if (keep.bookId == other.bookId && other.chapter < keep.chapter) keep.chapter = other.chapter;
+    if (keep.diedBook == null) {
+      keep.diedBook = other.diedBook;
+      keep.diedChapter = other.diedChapter;
+    }
+    for (final t in [...lib.ties]) {
+      if (!t.touches(other.id)) continue;
+      final third = t.other(other.id);
+      final mine = tieBetween(keep.id, third);
+      if (third == keep.id) {
+        lib.ties.remove(t);
+      } else if (mine != null) {
+        // Both knew them: keep the more telling tie.
+        if (mine.states.last.type == TieType.met && t.states.last.type != TieType.met) {
+          lib.ties.remove(mine);
+          if (t.a == other.id) t.a = keep.id;
+          if (t.b == other.id) t.b = keep.id;
+        } else {
+          lib.ties.remove(t);
+        }
+      } else {
+        if (t.a == other.id) t.a = keep.id;
+        if (t.b == other.id) t.b = keep.id;
+        t.editedAt = DateTime.now();
+      }
+    }
+    for (final n in lib.notes) {
+      if (n.people.remove(other.id) && !n.people.contains(keep.id)) n.people.add(keep.id);
+    }
+    lib.people.remove(other);
+    lib.deleted[other.id] = DateTime.now();
+    keep.editedAt = DateTime.now();
+    _changed();
+  }
+
+  // ---------------------------------------------------------------- ties
+
+  Tie? tieBetween(String a, String b) => lib.ties.where((t) => t.joins(a, b)).firstOrNull;
+
+  /// Connects two people, or changes how they're connected from [chapter] on.
+  Tie connect(Book b, Person from, Person to, TieType type, String label, {int? chapter, bool replace = false}) {
+    final ch = chapter ?? b.now;
+    var t = tieBetween(from.id, to.id);
+    final state = TieState(bookId: b.id, chapter: ch, type: type, label: label.trim());
+    if (t == null) {
+      t = Tie(id: newId('t'), a: from.id, b: to.id, states: [state]);
+      lib.ties.add(t);
+    } else {
+      if (t.a != from.id) {
+        // Earlier states are worded from the other side: turn them round.
+        for (final s in t.states) {
+          if (isPhrase(s.label)) continue;
+          s.label = switch (s.label) {
+            'sister' || 'brother' => 'sibling',
+            'mother' || 'father' || 'parent' => 'child',
+            'son' || 'daughter' || 'child' => 'parent',
+            _ => s.label,
+          };
+        }
+        final x = t.a;
+        t.a = t.b;
+        t.b = x;
+      }
+      if (replace || (t.states.last.bookId == b.id && t.states.last.chapter == ch)) t.states.removeLast();
+      t.states.add(state);
+      t.editedAt = DateTime.now();
+    }
+    _changed();
+    return t;
+  }
+
+  void deleteTie(Tie t) {
+    _remember();
+    lib.ties.remove(t);
+    lib.deleted[t.id] = DateTime.now();
     _changed();
   }
 
   // --------------------------------------------------------------- notes
 
-  /// Returns null when there's nothing to save.
-  NoteResult? addNote(Book b, String raw, {int? chapter}) {
-    if (!hasLetter(stripMarkers(raw))) return null;
-    final ch = chapter ?? (b.ribbon == 0 ? 1 : b.ribbon);
-    // Writing about chapter 1 of an unstarted book means you've started it.
-    if (b.ribbon < ch) setRibbon(b, ch);
+  Reading read(Book b, String text, {String? subject, String? subjectId}) => understand(
+      text, lib.people.where((p) => p.world == b.world),
+      subject: subject, subjectId: subjectId);
 
-    final created = <Entry>[];
-    for (final name in explicitNames(raw)) {
-      if (_findByName(b.world, name) != null) continue;
-      created.add(_newEntry(b, name, EntryKind.person, ch));
+  /// Saves what was understood: new people, their ties, who died, and the
+  /// line itself. Returns everyone involved.
+  List<Person> saveReading(Book b, Reading r,
+      {String? note, int? chapter, Person? subject, Set<Who> skip = const {}, Set<FoundTie> skipTies = const {}}) {
+    final ch = chapter ?? b.now;
+    _remember();
+    if (ch > b.chapter) setChapter(b, ch);
+    final made = <Who, Person>{};
+    final aliasOnly = {for (final a in r.aliases) a.name.toLowerCase()};
+    for (var i = 0; i < r.people.length; i++) {
+      final w = r.people[i];
+      if (skip.contains(w)) continue;
+      Person? p = w.id != null ? lib.person(w.id) : named(b, w.name);
+      if (i == 0 && subject != null) p = subject;
+      if (p == null) {
+        if (aliasOnly.contains(w.name.toLowerCase())) continue;
+        p = Person(id: newId('p'), world: b.world, name: w.name, kind: w.kind, bookId: b.id, chapter: ch);
+        lib.people.add(p);
+      }
+      made[w] = p;
+      if (w.group != null && p.group.isEmpty) p.group = w.group!;
+      if (w.died && p.diedBook == null) {
+        p.diedBook = b.id;
+        p.diedChapter = ch;
+      }
+      p.editedAt = DateTime.now();
     }
-    final text = stripMarkers(raw).trim();
-    final note = Note(id: newId('n'), bookId: b.id, chapter: ch, text: text);
-    lib.notes.add(note);
+    for (final a in r.aliases) {
+      final p = made[a.who];
+      if (p != null && !p.allNames.any((n) => n.toLowerCase() == a.name.toLowerCase())) p.aliases.add(a.name);
+    }
+    for (final t in r.ties) {
+      final x = made[t.a], y = made[t.b];
+      if (x == null || y == null || identical(x, y) || skipTies.contains(t)) continue;
+      final old = tieBetween(x.id, y.id);
+      // "Vin tells Kelsier" doesn't undo "Kelsier taught Vin".
+      if (old != null && t.type == TieType.met) continue;
+      connect(b, x, y, t.type, t.label, chapter: ch);
+    }
+    final everyone = made.values.toSet().toList();
+    if (note != null && note.trim().isNotEmpty) {
+      lib.notes.add(Note(
+          id: newId('n'),
+          bookId: b.id,
+          chapter: ch,
+          text: note.trim().replaceAll(RegExp(r'@(?=\w)'), ''),
+          people: [for (final p in everyone) p.id]));
+    }
+    arrange(b, save: false);
     _changed();
-    final matcher = Lens(lib, b).matcher;
-    return NoteResult(note, created, unknownNames(text, matcher));
+    return everyone;
   }
 
-  void editNote(Note n, {String? text, int? chapter}) {
-    if (text != null) n.text = stripMarkers(text).trim();
-    if (chapter != null) n.chapter = chapter;
+  void updateNote(Note n, String text, {int? chapter}) {
+    final b = lib.book(n.bookId);
+    n.text = text.trim();
+    n.chapter = chapter ?? n.chapter;
+    if (b != null) {
+      final ids = {for (final w in read(b, text).people) if (w.id != null) w.id!};
+      if (ids.isNotEmpty) n.people = ids.toList();
+    }
     n.editedAt = DateTime.now();
     _changed();
   }
 
-  /// Returns the entries that had it pinned, so Undo can pin it again.
-  List<Entry> deleteNote(Note n) {
+  void deleteNote(Note n) {
+    _remember();
     lib.notes.remove(n);
     lib.deleted[n.id] = DateTime.now();
-    final unpinned = <Entry>[];
-    for (final e in lib.entries) {
-      if (e.pinnedNoteId == n.id) {
-        e.pinnedNoteId = null;
-        unpinned.add(e);
+    _changed();
+  }
+
+  // -------------------------------------------------------------- layout
+
+  /// Finds a place for anyone who doesn't have one yet.
+  void arrange(Book b, {bool save = true}) {
+    final people = lib.people.where((p) => p.world == b.world).toList();
+    final all = Cast(lib, b);
+    final spots = [
+      for (final p in people)
+        Spot(p.id, p.x ?? 0, p.y ?? 0,
+            fixed: p.pinned, group: p.group, size: all.weight(p), placed: p.x != null && p.y != null)
+    ];
+    final pulls = [for (final t in lib.ties) (a: t.a, b: t.b, type: t.states.last.type)];
+    final free = !spots.any((s) => s.fixed);
+    final fresh = spots.where((s) => !s.placed).length;
+    final was = [for (final s in spots) (s.x, s.y, s.placed)];
+    settle(spots, pulls);
+    // A whole crowd at once, or a new group whose people stood all over the
+    // map: lay it out again, keeping people about where they were.
+    if (free && spots.length > 3 && (fresh * 2 > spots.length || trespass(spots))) {
+      for (var i = 0; i < spots.length; i++) {
+        spots[i]
+          ..x = was[i].$1
+          ..y = was[i].$2
+          ..placed = was[i].$3;
       }
+      patchwork(spots, pulls, stay: fresh == spots.length ? 0 : .3);
     }
-    _changed();
-    return unpinned;
-  }
-
-  void restoreNote(Note n, [List<Entry> repin = const []]) {
-    lib.deleted.remove(n.id);
-    if (!lib.notes.contains(n)) lib.notes.add(n);
-    for (final e in repin) {
-      e.pinnedNoteId ??= n.id;
+    for (final s in spots) {
+      final p = lib.person(s.id)!;
+      p.x = s.x;
+      p.y = s.y;
     }
-    _changed();
-  }
-
-  // ------------------------------------------------------------- entries
-
-  Entry? _findByName(String world, String name) {
-    final l = name.trim().toLowerCase();
-    for (final e in lib.entries) {
-      if (e.world != world) continue;
-      if (e.allNames.any((n) => n.toLowerCase() == l)) return e;
-    }
-    return null;
-  }
-
-  Entry _newEntry(Book b, String name, EntryKind kind, int chapter) {
-    final alias = kind == EntryKind.person ? firstNameAlias(name) : null;
-    final e = Entry(
-      id: newId('e'),
-      world: b.world,
-      name: name.trim(),
-      kind: kind,
-      // A first name only becomes an alias if nobody else has it.
-      aliases: [
-        if (alias != null && _findByName(b.world, alias) == null) alias
-      ],
-      bookId: b.id,
-      chapter: chapter,
-    );
-    lib.entries.add(e);
-    return e;
-  }
-
-  Entry addEntry(Book b, String name, EntryKind kind, {int? chapter}) {
-    final found = _findByName(b.world, name);
-    if (found != null) {
-      // Already filed further on (a reread, say). You've met them now, so
-      // they are met here. Notes past the ribbon stay folded.
-      if (Lens(lib, b).view(found.id) == null) {
-        found
-          ..bookId = b.id
-          ..chapter = chapter ?? (b.ribbon == 0 ? 1 : b.ribbon)
-          ..editedAt = DateTime.now();
-        _changed();
-      }
-      return found;
-    }
-    final e = _newEntry(b, name, kind, chapter ?? (b.ribbon == 0 ? 1 : b.ribbon));
-    _changed();
-    return e;
-  }
-
-  void updateEntry(Entry e, {String? name, EntryKind? kind, List<String>? aliases}) {
-    if (name != null && name.trim().isNotEmpty) e.name = name.trim();
-    if (kind != null) e.kind = kind;
-    if (aliases != null) {
-      e.aliases = aliases
-          .map((a) => a.trim())
-          .where((a) => a.isNotEmpty && a != e.name)
-          .toSet()
-          .toList();
-    }
-    e.editedAt = DateTime.now();
-    _changed();
-  }
-
-  void pin(Entry e, Note? n) {
-    e.pinnedNoteId = n?.id;
-    e.editedAt = DateTime.now();
-    _changed();
-  }
-
-  void deleteEntry(Entry e) {
-    lib.entries.remove(e);
-    lib.deleted[e.id] = DateTime.now();
-    _changed();
+    if (save) _changed();
   }
 
   // ------------------------------------------------------------ settings
@@ -416,129 +764,70 @@ class Store extends ChangeNotifier {
 
   // -------------------------------------------------------------- backup
 
-  /// Merges a backup into this library. Nothing here is lost: the newer edit
-  /// of anything wins, and things deleted here stay deleted.
-  MergeReport importJson(String text) {
+  /// Merges a backup in. The newer edit of anything wins, and things deleted
+  /// here stay deleted. Returns how many things changed.
+  int importJson(String text) {
     final raw = (jsonDecode(text) as Map).cast<String, Object?>();
-    if (raw['app'] != 'syl') {
-      throw const FormatException('Not a SYL backup');
-    }
-    final incoming = Library.fromJson(raw);
-    final r = MergeReport();
-    for (final d in incoming.deleted.entries) {
+    if (raw['app'] != 'syl') throw const FormatException('Not a SYL backup');
+    final inc = Library.fromJson(raw);
+    if (needsMigration(raw)) migrate(inc);
+    _remember();
+    var changed = 0;
+    for (final d in inc.deleted.entries) {
       final mine = lib.deleted[d.key];
       if (mine == null || d.value.isAfter(mine)) lib.deleted[d.key] = d.value;
     }
-    bool dead(String id, DateTime edited) {
-      final d = lib.deleted[id];
-      return d != null && !edited.isAfter(d);
+    void mergeList<T>(List<T> mine, List<T> theirs, String Function(T) id, DateTime Function(T) at) {
+      for (final x in theirs) {
+        final d = lib.deleted[id(x)];
+        if (d != null && !at(x).isAfter(d)) continue;
+        final i = mine.indexWhere((m) => id(m) == id(x));
+        if (i < 0) {
+          mine.add(x);
+          changed++;
+        } else if (at(x).isAfter(at(mine[i]))) {
+          mine[i] = x;
+          changed++;
+        }
+      }
+      mine.removeWhere((x) {
+        final d = lib.deleted[id(x)];
+        return d != null && !at(x).isAfter(d);
+      });
     }
 
-    for (final b in incoming.books) {
-      // A deleted book stays deleted: opening it elsewhere isn't an edit.
-      if (lib.deleted.containsKey(b.id)) continue;
-      final mine = lib.book(b.id);
-      if (mine == null) {
-        lib.books.add(b);
-        r.books++;
-      } else if (b.ribbon > mine.ribbon) {
-        mine.ribbon = b.ribbon;
-        if (b.isFinished) {
-          mine.status = BookStatus.finished;
-          mine.finishedAt = b.finishedAt;
-          mine.rating ??= b.rating;
-        }
-        r.books++;
-      }
+    final had = {for (final b in lib.books) b.id: b.hasText};
+    mergeList(lib.books, inc.books, (b) => b.id, (b) => b.editedAt);
+    for (final b in lib.books) {
+      // A backup doesn't carry the book's text.
+      if (b.textAsset == null) b.hasText = had[b.id] ?? false;
     }
-    for (final n in incoming.notes) {
-      if (dead(n.id, n.editedAt)) continue;
-      final mine = lib.note(n.id);
-      if (mine == null) {
-        lib.notes.add(n);
-        r.notes++;
-      } else if (n.editedAt.isAfter(mine.editedAt)) {
-        mine
-          ..text = n.text
-          ..chapter = n.chapter
-          ..editedAt = n.editedAt;
-        r.notes++;
-      }
-    }
-    for (final e in incoming.entries) {
-      if (dead(e.id, e.editedAt)) continue;
-      final mine = lib.entry(e.id);
-      if (mine == null) {
-        lib.entries.add(e);
-        r.entries++;
-      } else if (e.editedAt.isAfter(mine.editedAt)) {
-        mine
-          ..name = e.name
-          ..kind = e.kind
-          ..aliases = e.aliases
-          ..pinnedNoteId = e.pinnedNoteId
-          ..editedAt = e.editedAt;
-        r.entries++;
-      }
-    }
-    final seen = {
-      for (final e in lib.events) '${e.bookId}|${e.at.toIso8601String()}'
-    };
-    for (final e in incoming.events) {
+    mergeList(lib.people, inc.people, (p) => p.id, (p) => p.editedAt);
+    mergeList(lib.ties, inc.ties, (t) => t.id, (t) => t.editedAt);
+    mergeList(lib.notes, inc.notes, (n) => n.id, (n) => n.editedAt);
+    final seen = {for (final e in lib.events) '${e.bookId}|${e.at.toIso8601String()}'};
+    for (final e in inc.events) {
       if (seen.add('${e.bookId}|${e.at.toIso8601String()}')) {
         lib.events.add(e);
-        r.events++;
+        changed++;
       }
     }
-    bool gone(String id, DateTime edited) =>
-        lib.deleted.containsKey(id) && !edited.isAfter(lib.deleted[id]!);
-    lib.notes.removeWhere((n) => gone(n.id, n.editedAt));
-    lib.entries.removeWhere((e) => gone(e.id, e.editedAt));
-    lib.books.removeWhere((b) => lib.deleted.containsKey(b.id));
+    final ids = {for (final p in lib.people) p.id};
+    lib.ties.removeWhere((t) => !ids.contains(t.a) || !ids.contains(t.b));
     lib.notes.removeWhere((n) => lib.book(n.bookId) == null);
-    _changed();
-    return r;
-  }
-
-  /// Swaps in the sample library and sets yours aside. Nothing of yours is
-  /// merged with it or lost.
-  Future<void> trySample() async {
-    if (!sampleMode) {
-      await flush();
-      final text = exportJson();
-      if (_mine != null) {
-        final tmp = File('${_mine!.path}.tmp');
-        await tmp.writeAsString(text, flush: true);
-        await tmp.rename(_mine!.path);
-      } else {
-        _mineInMemory = text;
-      }
-      sampleMode = true;
+    for (final b in lib.books) {
+      arrange(b, save: false);
     }
-    replaceLibrary(sampleLibrary());
-  }
-
-  /// Throws the sample away and brings your own library back.
-  Future<void> leaveSample() async {
-    if (!sampleMode) return;
-    String? text = _mineInMemory;
-    if (_mine != null && await _mine!.exists()) text = await _mine!.readAsString();
-    final key = lib.settings.aiKey;
-    lib = text == null
-        ? Library(settings: Settings(aiKey: key))
-        : Library.fromJson((jsonDecode(text) as Map).cast<String, Object?>(), aiKey: key);
-    sampleMode = false;
     _changed();
-    await flush();
-    if (_mine != null && await _mine!.exists()) await _mine!.delete();
-    _mineInMemory = null;
-    notifyListeners();
+    return changed;
   }
+}
 
-  void replaceLibrary(Library l) {
-    final key = lib.settings.aiKey;
-    lib = l;
-    lib.settings.aiKey = key;
-    _changed();
-  }
+BookIndex _buildIndex((Uint8List, String) a) => BookIndex.build(readBook(a.$1, a.$2));
+
+/// Reads and indexes a picked file away from the screen's thread.
+Future<(BookText, BookIndex)> openBookFile(Uint8List bytes, String name) => compute(_open, (bytes, name));
+(BookText, BookIndex) _open((Uint8List, String) a) {
+  final t = readBook(a.$1, a.$2);
+  return (BookText(title: t.title, author: t.author, chapters: [for (final _ in t.chapters) '']), BookIndex.build(t));
 }

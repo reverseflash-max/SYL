@@ -2,25 +2,30 @@
 
 _Last updated: 24 December 2026_
 
-SYL is a notebook for the books you read. It is built to keep what you write on your phone.
+SYL is a map of the people in the books you read. What you put in it stays on your phone.
 
 ## What SYL collects
 
-Nothing. SYL has no accounts, no analytics, no advertising and no tracking. The developer receives no data from the app.
+SYL has no accounts, no analytics, no advertising and no tracking. The developer receives nothing from the app.
 
 ## What stays on your phone
 
-Your books, notes, Codex entries, reading log and settings are saved in one file in the app's private storage on your phone. They leave the phone only when you choose to:
+- **Your books, people, connections, notes and settings** are saved in one file in the app's private storage.
+- **Photos of pages** are read on the phone. The words are used to list names, and SYL does not keep the photo.
+- **Book files (EPUB or text)** are read on the phone. SYL keeps an index of the names in them with a short snippet for each, not the full text.
+- **Text you share from another app** is read on the phone.
 
-- **Export** creates a backup file and hands it to the app you pick (for example Drive or email).
-- **Import** reads a backup file you pick.
+They leave the phone only when you choose to:
 
-Uninstalling SYL deletes its data from the phone. Backups you exported are yours and stay wherever you put them.
+- **Back up** makes a file and hands it to the app you pick, for example Drive or email.
+- **Sharing a map or the year photo** hands a picture to the app you pick.
+
+Uninstalling SYL deletes its data from the phone. Backups you made stay wherever you put them.
 
 ## When SYL uses the internet
 
-- **Book search and covers.** When you search for a book, the words you type are sent to Open Library (openlibrary.org, run by the Internet Archive) and cover pictures are loaded from covers.openlibrary.org. Your notes are never sent. See the [Internet Archive's privacy policy](https://archive.org/about/terms.php).
-- **AI, only if you switch it on.** AI is off by default. If you turn it on and enter a server address, SYL sends that server your question and the notes you can see up to your current chapter. The server is one you choose (for example LM Studio on your own computer, or a cloud service with your own key), and its own privacy policy applies. Your API key is stored only on your phone and is never put in a backup.
+- **AI, only if you switch it on.** It is off by default. If you turn it on and enter a server address, SYL sends that server your question and what is on that book's map. You choose the server (for example LM Studio on your own computer, or a cloud service with your own key), and its privacy policy applies. Your key is stored only on your phone and is never put in a backup.
+- **Google's text recognition.** Reading a photographed page uses Google's ML Kit, which works on the phone. Google says ML Kit may send it performance and usage figures about the feature, but not your photos or the text in them. See [Google's ML Kit terms](https://developers.google.com/ml-kit/terms).
 
 ## Children
 

@@ -3,13 +3,16 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 /// Widget tests draw text in a placeholder font unless the real ones are
-/// loaded. Load them, so layout is checked with the fonts the app ships.
+/// loaded.
 Future<void> loadAppFonts() async {
   Future<ByteData> read(String p) async =>
       ByteData.sublistView(Uint8List.fromList(await File(p).readAsBytes()));
-  final fraunces = FontLoader('Fraunces')
-    ..addFont(read('assets/fonts/Fraunces.ttf'))
-    ..addFont(read('assets/fonts/Fraunces-Italic.ttf'));
-  final inter = FontLoader('Inter')..addFont(read('assets/fonts/Inter.ttf'));
-  await Future.wait([fraunces.load(), inter.load()]);
+  final a = FontLoader('Londrina')
+    ..addFont(read('assets/fonts/LondrinaSolid-Regular.ttf'))
+    ..addFont(read('assets/fonts/LondrinaSolid-Black.ttf'));
+  final b = FontLoader('Alegreya');
+  for (final w in ['Regular', 'Medium', 'Bold', 'ExtraBold']) {
+    b.addFont(read('assets/fonts/AlegreyaSans-$w.ttf'));
+  }
+  await Future.wait([a.load(), b.load()]);
 }

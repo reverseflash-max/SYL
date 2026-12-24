@@ -1,11 +1,11 @@
 {
-    "name": "syl_next",
-    "short_name": "syl_next",
+    "name": "SYL",
+    "short_name": "SYL",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#F3B73E",
+    "theme_color": "#F3B73E",
+    "description": "A map of everyone in the book you are reading.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

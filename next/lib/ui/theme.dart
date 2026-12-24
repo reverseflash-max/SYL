@@ -1,206 +1,198 @@
-// SYL's look: "ink and ribbon".
+// SYL's look: coloured paper and scissors.
 //
-// Two grounds: Ink (warm black, for reading in bed) and Paper (cool white,
-// for daylight). One accent, the ribbon red, and it has one job: where you
-// are. Names you've filed are underlined, not coloured. Everything past the
-// ribbon is folded away under a hatched edge.
+// Each book is printed on its own sheet of coloured paper, and that colour is
+// the whole screen, not an accent on a grey one. Shapes are cut, not rounded:
+// straight edges, corners a little off. No shadows, no gradients, no outlines.
 //
-// Type: Fraunces (a soft, old-style serif with optical sizes) for the
-// book's voice: titles, names, your notes. Inter for the app's voice:
-// labels, numbers, buttons.
+// Type: Londrina Solid, drawn after hand-cut shop signs in São Paulo, for
+// names and anything you press. Alegreya Sans, made for setting books, for
+// everything you read.
+
+import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
-class Syl extends ThemeExtension<Syl> {
-  const Syl({
+import '../core/model.dart';
+
+const paperNames = ['Marigold', 'Brick', 'Pool', 'Clover', 'Rose', 'Slate'];
+const _light = [
+  Color(0xFFF3B73E), Color(0xFFF08A6C), Color(0xFF86C9D1), //
+  Color(0xFFA3C972), Color(0xFFF2AABB), Color(0xFFBFC9D1),
+];
+const _hues = [40.0, 12.0, 192.0, 95.0, 342.0, 210.0];
+
+class Paper {
+  const Paper._({
     required this.dark,
-    required this.bg,
-    required this.surface,
-    required this.raised,
-    required this.line,
+    required this.ground,
+    required this.land,
     required this.ink,
-    required this.dim,
-    required this.faint,
-    required this.ribbon,
-    required this.onRibbon,
-    required this.ribbonWash,
+    required this.soft,
+    required this.sheet,
+    required this.field,
+    required this.family,
+    required this.love,
+    required this.friend,
+    required this.enemy,
   });
 
+  factory Paper(int hue, {required bool dark}) {
+    final h = hue % 6;
+    final muted = h == 5 ? .28 : 1.0;
+    Color hsl(double s, double l) => HSLColor.fromAHSL(1, _hues[h], (s * muted).clamp(0, 1), l).toColor();
+    if (dark) {
+      return Paper._(
+        dark: true,
+        ground: hsl(.46, .115),
+        land: hsl(.42, .19),
+        ink: hsl(.75, .90),
+        soft: hsl(.30, .72),
+        sheet: hsl(.38, .165),
+        field: hsl(.38, .235),
+        family: hsl(.75, .90),
+        love: const Color(0xFFFF9BC2),
+        friend: const Color(0xFF8CC8FF),
+        enemy: const Color(0xFFFF8266),
+      );
+    }
+    final g = _light[h];
+    final hs = HSLColor.fromColor(g);
+    return Paper._(
+      dark: false,
+      ground: g,
+      land: hs.withLightness((hs.lightness - .085).clamp(0, 1)).toColor(),
+      ink: hsl(.62, .115),
+      soft: hsl(.52, .20),
+      sheet: const Color(0xFFFDFDFC),
+      field: Color.lerp(g, const Color(0xFFFFFFFF), .74)!,
+      family: hsl(.62, .115),
+      love: const Color(0xFF9C0F56),
+      friend: const Color(0xFF0E437F),
+      enemy: const Color(0xFF97160A),
+    );
+  }
+
   final bool dark;
-  final Color bg, surface, raised, line, ink, dim, faint;
-  final Color ribbon, onRibbon, ribbonWash;
 
-  static const inkTheme = Syl(
-    dark: true,
-    bg: Color(0xFF131110),
-    surface: Color(0xFF1C1917),
-    raised: Color(0xFF27231F),
-    line: Color(0xFF38322C),
-    ink: Color(0xFFF3EEE6),
-    dim: Color(0xFFB0A698),
-    faint: Color(0xFF8F867A),
-    ribbon: Color(0xFFF0583F),
-    onRibbon: Color(0xFF1A0D09),
-    ribbonWash: Color(0xFF3A1D16),
+  /// The screen.
+  final Color ground;
+
+  /// A group's patch of the map.
+  final Color land;
+  final Color ink;
+  final Color soft;
+
+  /// Panels that lie on top.
+  final Color sheet;
+
+  /// Text boxes and quiet buttons on a sheet.
+  final Color field;
+  final Color family, love, friend, enemy;
+
+  Color tie(TieType t) => switch (t) {
+        TieType.family => family,
+        TieType.love => love,
+        TieType.friend => friend,
+        TieType.serves => ink,
+        TieType.enemy => enemy,
+        TieType.met => soft,
+      };
+
+  static Paper of(BuildContext c) => c.dependOnInheritedWidgetOfExactType<PaperScope>()!.paper;
+}
+
+/// Prints everything below it on one colour of paper.
+class PaperScope extends InheritedWidget {
+  const PaperScope({super.key, required this.paper, required super.child});
+  final Paper paper;
+  @override
+  bool updateShouldNotify(PaperScope o) => o.paper.ground != paper.ground || o.paper.dark != paper.dark;
+}
+
+class OnPaper extends StatelessWidget {
+  const OnPaper({super.key, required this.hue, required this.child});
+  final int hue;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    final p = Paper(hue, dark: Theme.of(context).brightness == Brightness.dark);
+    return PaperScope(
+      paper: p,
+      child: Theme(data: paperTheme(p), child: child),
+    );
+  }
+}
+
+/// Signs: names, titles, buttons.
+TextStyle sign(double size, {Color? color, bool heavy = true, double height = 1.02}) => TextStyle(
+      fontFamily: 'Londrina',
+      fontWeight: heavy ? FontWeight.w900 : FontWeight.w400,
+      fontSize: size,
+      color: color,
+      height: height,
+      letterSpacing: heavy ? .2 : .1,
+    );
+
+/// Reading text.
+TextStyle text(double size, {Color? color, FontWeight weight = FontWeight.w500, double height = 1.32}) =>
+    TextStyle(fontFamily: 'Alegreya', fontWeight: weight, fontSize: size, color: color, height: height);
+
+ThemeData paperTheme(Paper p) {
+  final b = p.dark ? Brightness.dark : Brightness.light;
+  return ThemeData(
+    brightness: b,
+    fontFamily: 'Alegreya',
+    scaffoldBackgroundColor: p.ground,
+    canvasColor: p.ground,
+    splashFactory: InkRipple.splashFactory,
+    splashColor: p.ink.withValues(alpha: .10),
+    highlightColor: p.ink.withValues(alpha: .05),
+    colorScheme: ColorScheme.fromSeed(seedColor: p.ground, brightness: b).copyWith(
+      primary: p.ink,
+      onPrimary: p.ground,
+      surface: p.sheet,
+      onSurface: p.ink,
+      error: p.enemy,
+    ),
+    textSelectionTheme: TextSelectionThemeData(
+      cursorColor: p.ink,
+      selectionColor: p.ink.withValues(alpha: .22),
+      selectionHandleColor: p.ink,
+    ),
+    iconTheme: IconThemeData(color: p.ink),
+    tooltipTheme: TooltipThemeData(
+      decoration: BoxDecoration(color: p.ink),
+      textStyle: text(15, color: p.ground),
+    ),
   );
+}
 
-  static const paperTheme = Syl(
-    dark: false,
-    bg: Color(0xFFF5F4F0),
-    surface: Color(0xFFFFFFFF),
-    raised: Color(0xFFEBE8E2),
-    line: Color(0xFFDAD5CC),
-    ink: Color(0xFF1A1714),
-    dim: Color(0xFF5E564D),
-    faint: Color(0xFF746B61),
-    ribbon: Color(0xFFC5371F),
-    onRibbon: Color(0xFFFFFFFF),
-    ribbonWash: Color(0xFFF7DDD6),
-  );
+/// A rectangle cut by hand: each corner is off by a few pixels. The same seed
+/// always cuts the same shape.
+class Cut extends OutlinedBorder {
+  const Cut([this.seed = 1, this.slip = 3.5]);
+  final int seed;
+  final double slip;
 
-  static Syl of(BuildContext c) => Theme.of(c).extension<Syl>()!;
+  Path _path(Rect r) {
+    final n = Random(seed * 7919);
+    double s() => n.nextDouble() * slip;
+    return Path()
+      ..moveTo(r.left + s(), r.top + s())
+      ..lineTo(r.right - s(), r.top + s())
+      ..lineTo(r.right - s(), r.bottom - s())
+      ..lineTo(r.left + s(), r.bottom - s())
+      ..close();
+  }
 
   @override
-  Syl copyWith() => this;
-
+  Path getInnerPath(Rect rect, {TextDirection? textDirection}) => _path(rect);
   @override
-  Syl lerp(Syl? other, double t) => t < 0.5 ? this : (other ?? this);
-}
-
-/// Fraunces at a size, with its optical size axis set to match, so big
-/// numbers get the high-contrast display cut and small text the sturdy one.
-TextStyle serif(double size,
-    {double weight = 400,
-    Color? color,
-    bool italic = false,
-    double soft = 50,
-    double height = 1.25,
-    double spacing = 0}) {
-  return TextStyle(
-    fontFamily: 'Fraunces',
-    fontSize: size,
-    height: height,
-    letterSpacing: spacing,
-    color: color,
-    fontStyle: italic ? FontStyle.italic : FontStyle.normal,
-    fontWeight: FontWeight.values[((weight / 100).round() - 1).clamp(0, 8)],
-    fontVariations: [
-      FontVariation('wght', weight),
-      FontVariation('opsz', size.clamp(9, 144)),
-      FontVariation('SOFT', soft),
-      const FontVariation('WONK', 0),
-    ],
-  );
-}
-
-TextStyle sans(double size,
-    {double weight = 400,
-    Color? color,
-    double height = 1.35,
-    double spacing = 0,
-    List<FontFeature>? features}) {
-  return TextStyle(
-    fontFamily: 'Inter',
-    fontSize: size,
-    height: height,
-    letterSpacing: spacing,
-    color: color,
-    fontWeight: FontWeight.values[((weight / 100).round() - 1).clamp(0, 8)],
-    fontVariations: [
-      FontVariation('wght', weight),
-      FontVariation('opsz', size.clamp(14, 32)),
-    ],
-    fontFeatures: features,
-  );
-}
-
-const tabular = [FontFeature.tabularFigures()];
-
-ThemeData buildTheme(Syl s) {
-  final scheme = ColorScheme(
-    brightness: s.dark ? Brightness.dark : Brightness.light,
-    primary: s.ribbon,
-    onPrimary: s.onRibbon,
-    secondary: s.ink,
-    onSecondary: s.bg,
-    error: s.ribbon,
-    onError: s.onRibbon,
-    surface: s.bg,
-    onSurface: s.ink,
-    surfaceContainerHighest: s.raised,
-    surfaceContainerHigh: s.raised,
-    surfaceContainer: s.surface,
-    surfaceContainerLow: s.surface,
-    outline: s.line,
-    outlineVariant: s.line,
-  );
-  final base = ThemeData(
-    useMaterial3: true,
-    colorScheme: scheme,
-    scaffoldBackgroundColor: s.bg,
-    fontFamily: 'Inter',
-    splashFactory: InkSparkle.splashFactory,
-    extensions: [s],
-  );
-  return base.copyWith(
-    textTheme: base.textTheme.apply(
-      fontFamily: 'Inter',
-      bodyColor: s.ink,
-      displayColor: s.ink,
-    ),
-    dividerTheme: DividerThemeData(color: s.line, thickness: 1, space: 1),
-    bottomSheetTheme: BottomSheetThemeData(
-      backgroundColor: s.surface,
-      surfaceTintColor: Colors.transparent,
-      showDragHandle: true,
-      dragHandleColor: s.line,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
-    ),
-    snackBarTheme: SnackBarThemeData(
-      backgroundColor: s.ink,
-      contentTextStyle: sans(15, color: s.bg),
-      actionTextColor: s.ribbon,
-      behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-    ),
-    inputDecorationTheme: InputDecorationTheme(
-      filled: true,
-      fillColor: s.raised,
-      hintStyle: sans(16, color: s.faint),
-      labelStyle: sans(15, color: s.dim),
-      border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-      focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: s.ink.withValues(alpha: 0.5))),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-    ),
-    filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(
-        backgroundColor: s.ink,
-        foregroundColor: s.bg,
-        minimumSize: const Size(48, 52),
-        textStyle: sans(16, weight: 600),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      ),
-    ),
-    textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(
-        foregroundColor: s.ink,
-        minimumSize: const Size(48, 48),
-        textStyle: sans(15, weight: 600),
-      ),
-    ),
-    switchTheme: SwitchThemeData(
-      thumbColor: WidgetStateProperty.resolveWith(
-          (st) => st.contains(WidgetState.selected) ? s.onRibbon : s.dim),
-      trackColor: WidgetStateProperty.resolveWith(
-          (st) => st.contains(WidgetState.selected) ? s.ribbon : s.raised),
-      trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
-    ),
-    pageTransitionsTheme: const PageTransitionsTheme(builders: {
-      TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
-    }),
-  );
+  Path getOuterPath(Rect rect, {TextDirection? textDirection}) => _path(rect);
+  @override
+  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) {}
+  @override
+  ShapeBorder scale(double t) => Cut(seed, slip * t);
+  @override
+  OutlinedBorder copyWith({BorderSide? side}) => this;
 }

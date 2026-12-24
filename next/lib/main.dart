@@ -3,8 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'core/model.dart';
-import 'core/sample.dart';
 import 'core/store.dart';
+import 'ui/book_screen.dart';
 import 'ui/shelf_screen.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
@@ -13,52 +13,80 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final store = Store();
   await store.load();
-  // The web build is a preview: it opens on the sample library.
-  if (kIsWeb && store.lib.books.isEmpty) {
-    store.lib = sampleLibrary();
-    final theme = Uri.base.queryParameters['theme'];
-    if (theme == 'paper') store.lib.settings.theme = ThemeChoice.paper;
-    if (theme == 'ink') store.lib.settings.theme = ThemeChoice.ink;
-  }
+  if (kIsWeb && Uri.base.queryParameters['dark'] == '1') store.lib.settings.dark = Dark.always;
   runApp(SylApp(store: store));
 }
 
-class SylApp extends StatelessWidget {
+class SylApp extends StatefulWidget {
   const SylApp({super.key, required this.store});
   final Store store;
+  @override
+  State<SylApp> createState() => _SylAppState();
+}
+
+class _SylAppState extends State<SylApp> {
+  static const _share = MethodChannel('syl/share');
+  final _nav = GlobalKey<NavigatorState>();
 
   @override
-  Widget build(BuildContext context) {
-    return StoreScope(
-      store: store,
-      child: Builder(builder: (context) {
-        final choice = StoreScope.of(context).lib.settings.theme;
-        return MaterialApp(
-          title: 'SYL',
-          debugShowCheckedModeBanner: false,
-          theme: buildTheme(
-              choice == ThemeChoice.ink ? Syl.inkTheme : Syl.paperTheme),
-          darkTheme: buildTheme(
-              choice == ThemeChoice.paper ? Syl.paperTheme : Syl.inkTheme),
-          themeMode: switch (choice) {
-            ThemeChoice.system => ThemeMode.system,
-            ThemeChoice.ink => ThemeMode.dark,
-            ThemeChoice.paper => ThemeMode.light,
-          },
-          builder: (context, child) {
-            final s = Syl.of(context);
-            SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
-              statusBarColor: Colors.transparent,
-              statusBarIconBrightness: s.dark ? Brightness.light : Brightness.dark,
-              systemNavigationBarColor: s.bg,
-              systemNavigationBarIconBrightness:
-                  s.dark ? Brightness.light : Brightness.dark,
-            ));
-            return child!;
-          },
-          home: const ShelfScreen(),
-        );
-      }),
-    );
+  void initState() {
+    super.initState();
+    if (kIsWeb) return;
+    // Text sent from another app: a name, or a whole passage.
+    _share.setMethodCallHandler((c) async {
+      if (c.method == 'text') _shared(c.arguments as String?);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        _shared(await _share.invokeMethod<String>('take'));
+      } on MissingPluginException {
+        // Not on a phone.
+      } on PlatformException {
+        // Nothing was sent.
+      }
+    });
   }
+
+  void _shared(String? s) {
+    if (s == null || s.trim().isEmpty) return;
+    final open = widget.store.shelf.where((b) => !b.isFinished);
+    // Your own book first; a sample only if that's all there is.
+    final b = open.where((b) => !b.sample).firstOrNull ?? open.firstOrNull;
+    if (b == null) return;
+    _nav.currentState
+      ?..popUntil((r) => r.isFirst)
+      ..push(MaterialPageRoute<void>(builder: (_) => BookScreen(bookId: b.id, shared: s)));
+  }
+
+  @override
+  Widget build(BuildContext context) => StoreScope(
+        store: widget.store,
+        child: Builder(
+          builder: (context) => MaterialApp(
+            title: 'SYL',
+            navigatorKey: _nav,
+            debugShowCheckedModeBanner: false,
+            theme: ThemeData(brightness: Brightness.light, fontFamily: 'Alegreya'),
+            darkTheme: ThemeData(brightness: Brightness.dark, fontFamily: 'Alegreya'),
+            themeMode: switch (StoreScope.of(context).lib.settings.dark) {
+              Dark.auto => ThemeMode.system,
+              Dark.always => ThemeMode.dark,
+              Dark.never => ThemeMode.light,
+            },
+            builder: (context, child) {
+              final icons = Theme.of(context).brightness == Brightness.dark ? Brightness.light : Brightness.dark;
+              return AnnotatedRegion<SystemUiOverlayStyle>(
+                value: SystemUiOverlayStyle(
+                  statusBarColor: Colors.transparent,
+                  statusBarIconBrightness: icons,
+                  systemNavigationBarColor: Colors.transparent,
+                  systemNavigationBarIconBrightness: icons,
+                ),
+                child: OnPaper(hue: shelfHue, child: child!),
+              );
+            },
+            home: const ShelfScreen(),
+          ),
+        ),
+      );
 }

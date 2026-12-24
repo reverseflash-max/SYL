@@ -1,840 +1,490 @@
+// A book is its map. Everything else opens on top of it.
+
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
+import '../core/cast.dart';
 import '../core/model.dart';
-import '../core/shield.dart';
-import 'add_book_screen.dart';
-import 'composer.dart';
-import 'entry_screen.dart';
-import 'sheets.dart';
+import '../core/relations.dart';
+import '../core/store.dart';
+import 'add_person_page.dart';
+import 'ask_sheet.dart';
+import 'book_page.dart';
+import 'chapter_sheet.dart';
+import 'find_page.dart';
+import 'found_page.dart';
+import 'happened_page.dart';
+import 'map_view.dart';
+import 'person_panel.dart';
+import 'poster.dart';
 import 'theme.dart';
+import 'tie_sheet.dart';
 import 'widgets.dart';
 
 class BookScreen extends StatefulWidget {
-  const BookScreen({super.key, required this.bookId, this.startOnCodex = false});
+  const BookScreen({super.key, required this.bookId, this.shared, this.focus});
   final String bookId;
-  final bool startOnCodex;
 
+  /// Text sent here from another app.
+  final String? shared;
+  final String? focus;
   @override
   State<BookScreen> createState() => _BookScreenState();
 }
 
 class _BookScreenState extends State<BookScreen> {
-  late int tab = widget.startOnCodex ? 1 : 0;
-  final _search = TextEditingController();
-  final _searchFocus = FocusNode();
-  EntryKind? _kind;
+  final _map = GlobalKey<MapViewState>();
+  late String? _focus = widget.focus;
+
+  /// Picking who this person is connected to.
+  String? _linking;
+
+  /// Looking back at the map as it stood after this chapter.
+  int? _asOf;
+  Timer? _play;
+
+  Store get _store => StoreScope.read(context);
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final store = StoreScope.read(context);
-      final b = store.lib.book(widget.bookId);
+      if (!mounted) return;
+      final b = _store.lib.book(widget.bookId);
       if (b == null) return;
-      final longAway = store.openBook(b);
-      if (longAway) {
-        final recap = Recap.build(store.lens(b));
-        if (recap != null && mounted) showRecap(context, b, recap);
+      _store.opened(b);
+      final s = widget.shared?.trim();
+      if (s == null || s.isEmpty) return;
+      if (s.split(RegExp(r'\s+')).length <= 4) {
+        _someoneNew(b, name: s);
+      } else {
+        _found(b, _store.newcomersIn(b, s), 'In what you sent', all: true);
       }
     });
   }
 
   @override
   void dispose() {
-    _search.dispose();
-    _searchFocus.dispose();
+    _play?.cancel();
     super.dispose();
   }
 
-  void _openEntry(String id) => Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => EntryScreen(bookId: widget.bookId, entryId: id)));
+  void _focusOn(String? id) => setState(() => _focus = id);
 
-  @override
-  Widget build(BuildContext context) {
-    final store = StoreScope.of(context);
-    final s = Syl.of(context);
-    final book = store.lib.book(widget.bookId);
-    if (book == null) {
-      return const Scaffold(body: SizedBox());
-    }
-    final lens = store.lens(book);
-
-    return Scaffold(
-      resizeToAvoidBottomInset: true,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            _TopBar(
-              book: book,
-              onSearch: () {
-                setState(() => tab = 1);
-                Future.delayed(const Duration(milliseconds: 50),
-                    () => _searchFocus.requestFocus());
-              },
-            ),
-            _RibbonHeader(book: book),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 6),
-              child: _Tabs(
-                index: tab,
-                labels: [
-                  'Margin',
-                  'Codex · ${lens.entries.length}',
-                ],
-                onChanged: (i) => setState(() => tab = i),
-              ),
-            ),
-            Expanded(
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 180),
-                child: tab == 0
-                    ? _Margin(key: const ValueKey('m'), lens: lens, onName: _openEntry)
-                    : _Codex(
-                        key: const ValueKey('c'),
-                        lens: lens,
-                        search: _search,
-                        focus: _searchFocus,
-                        kind: _kind,
-                        onKind: (k) => setState(() => _kind = k),
-                        onOpen: _openEntry,
-                      ),
-              ),
-            ),
-            Composer(book: book, lens: lens),
-          ],
-        ),
-      ),
-      backgroundColor: s.bg,
-    );
+  void _now() {
+    _play?.cancel();
+    setState(() {
+      _play = null;
+      _asOf = null;
+    });
   }
-}
 
-class _TopBar extends StatelessWidget {
-  const _TopBar({required this.book, required this.onSearch});
-  final Book book;
-  final VoidCallback onSearch;
+  Future<void> _someoneNew(Book b, {String? name, String? tieTo}) async {
+    final r = await openPage<Object>(context, b.hue, AddPersonPage(bookId: b.id, name: name, tieTo: tieTo));
+    if (!mounted) return;
+    if (r is List<Newcomer>) return _found(b, r, 'On that page', all: true);
+    if (r is String) {
+      _now();
+      _focusOn(r);
+    }
+  }
 
-  @override
-  Widget build(BuildContext context) {
-    final s = Syl.of(context);
-    final store = StoreScope.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
-      child: Row(children: [
-        RoundIconButton(
-            icon: Icons.arrow_back_rounded,
-            label: 'Back to the shelf',
-            onTap: () => Navigator.of(context).maybePop()),
-        Expanded(
-          child: Column(
-            children: [
-              Text(book.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: serif(17, weight: 500, color: s.ink)),
-              if (book.series != null)
-                Text('${book.series} · Book ${book.seriesIndex}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: sans(12, color: s.faint)),
-            ],
-          ),
-        ),
-        RoundIconButton(
-            icon: Icons.search_rounded, label: 'Who is this?', onTap: onSearch),
-        PopupMenuButton<String>(
-          tooltip: 'More',
-          icon: Icon(Icons.more_vert_rounded, color: s.ink),
-          color: s.raised,
-          onSelected: (v) {
-            switch (v) {
-              case 'ask':
-                showAsk(context, book);
-              case 'recap':
-                final r = Recap.build(store.lens(book));
-                if (r != null) showRecap(context, book, r);
-              case 'edit':
-                Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => AddBookScreen(editing: book)));
-              case 'finish':
-                showFinish(context, book);
-            }
-          },
-          itemBuilder: (_) => [
-            _item('recap', Icons.history_edu_rounded, 'Previously…'),
-            _item('ask', Icons.auto_awesome_outlined, 'Ask your notes'),
-            if (!book.isFinished)
-              _item('finish', Icons.check_circle_outline_rounded, 'I finished it'),
-            _item('edit', Icons.edit_outlined, 'Edit book'),
-          ],
-        ),
+  Future<void> _happened(Book b, {String? about}) async {
+    final r = await openPage<List<String>>(context, b.hue, HappenedPage(bookId: b.id, about: about));
+    if (!mounted || r == null) return;
+    _now();
+    if (r.isNotEmpty) {
+      _focusOn(r.first);
+    } else {
+      showSlip(context, 'Kept as a note on the chapter.');
+    }
+  }
+
+  Future<void> _found(Book b, List<Newcomer> list, String title, {bool all = false}) async {
+    if (list.isEmpty) return showSlip(context, 'No new names there.');
+    final n = await openPage<int>(context, b.hue, FoundPage(bookId: b.id, found: list, title: title, pickAll: all));
+    if (!mounted || n == null || n == 0) return;
+    _focusOn(null);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _map.currentState?.fit());
+    showSlip(context, '${peopleCount(n)} added.', onUndo: _store.undo);
+  }
+
+  Future<void> _chapter(Book b) async {
+    final from = b.chapter;
+    final r = await openSheet<ChapterChoice>(context, ChapterSheet(bookId: b.id));
+    if (!mounted || r == null) return;
+    if (r == ChapterChoice.lookBack) return _lookBack(b);
+    if (!b.hasText || b.chapter <= from) return;
+    final one = from + 1 == b.chapter;
+    final list = await _store.newcomers(b, from: from + 1, upTo: b.chapter);
+    if (!mounted) return;
+    if (list.isEmpty) {
+      showSlip(context, 'Nobody new in ${one ? 'chapter ${b.chapter}' : 'those chapters'}.');
+    } else {
+      await _found(b, list, one ? 'New in chapter ${b.chapter}' : 'New since chapter $from');
+    }
+  }
+
+  void _lookBack(Book b) {
+    setState(() {
+      _focus = null;
+      _asOf = _store.cast(b).lastChapter.clamp(1, 9999);
+    });
+    _map.currentState?.fit();
+  }
+
+  Future<void> _connect(Book b, Person a, Person c) async {
+    setState(() => _linking = null);
+    final done = await openSheet<bool>(context, TieSheet(bookId: b.id, a: a.id, b: c.id));
+    if (done == true && mounted) _focusOn(a.id);
+  }
+
+  void _playBack(int last) {
+    if (_play != null) {
+      _play!.cancel();
+      setState(() => _play = null);
+      return;
+    }
+    setState(() {
+      if ((_asOf ?? 0) >= last) _asOf = 1;
+      _play = Timer.periodic(const Duration(milliseconds: 1100), (t) {
+        if (_asOf == null || _asOf! >= last) {
+          t.cancel();
+          setState(() => _play = null);
+        } else {
+          setState(() => _asOf = _asOf! + 1);
+        }
+      });
+    });
+  }
+
+  Future<void> _more(Book b, Cast cast) async {
+    final pick = await openSheet<String>(
+      context,
+      SheetMenu([
+        ('happened', Icons.edit_sharp, 'Something happened'),
+        if (cast.people.isNotEmpty) ('back', Icons.history_sharp, 'Look back through the chapters'),
+        if (cast.people.length > 1) ('poster', Icons.ios_share_sharp, 'Share the map as a poster'),
+        if (cast.people.length > 2) ('tidy', Icons.auto_fix_high_sharp, 'Tidy the map'),
+        if (_store.lib.settings.aiReady) ('ask', Icons.question_answer_sharp, 'Ask about the story'),
+        ('book', Icons.menu_book_sharp, 'Book details'),
       ]),
     );
+    if (!mounted || pick == null) return;
+    switch (pick) {
+      case 'happened':
+        _happened(b);
+      case 'back':
+        _lookBack(b);
+      case 'poster':
+        sharePoster(context, cast, Paper(b.hue, dark: Theme.of(context).brightness == Brightness.dark));
+      case 'tidy':
+        _store.tidy(b);
+        WidgetsBinding.instance.addPostFrameCallback((_) => _map.currentState?.fit());
+        showSlip(context, 'Everyone has a new place.', onUndo: _store.undo);
+      case 'ask':
+        openSheet<void>(context, AskSheet(bookId: b.id));
+      case 'book':
+        final gone = await openPage<Object>(context, b.hue, BookPage(bookId: b.id));
+        if (gone == true && mounted) Navigator.of(context).pop();
+    }
   }
-
-  PopupMenuItem<String> _item(String v, IconData i, String t) =>
-      PopupMenuItem(
-        value: v,
-        height: 48,
-        child: Row(children: [
-          Icon(i, size: 20),
-          const SizedBox(width: 12),
-          Text(t, style: sans(15)),
-        ]),
-      );
-}
-
-/// The ribbon: your chapter, big, and the one button that moves it.
-class _RibbonHeader extends StatelessWidget {
-  const _RibbonHeader({required this.book});
-  final Book book;
 
   @override
   Widget build(BuildContext context) {
-    final s = Syl.of(context);
-    final store = StoreScope.of(context);
-    final total = book.chapters;
-    final atEnd = total != null && book.ribbon >= total;
+    final b = StoreScope.of(context).lib.book(widget.bookId);
+    if (b == null) return const SizedBox.shrink();
+    return OnPaper(hue: b.hue, child: Builder(builder: (context) => _screen(context, b)));
+  }
 
-    void advance() {
-      final from = book.ribbon;
-      store.setRibbon(book, from + 1);
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(
-          content: Text('Ribbon moved to chapter ${book.ribbon}.'),
-          action: SnackBarAction(
-              label: 'Undo', onPressed: () => store.setRibbon(book, from)),
-        ));
-    }
+  Widget _screen(BuildContext context, Book b) {
+    final p = Paper.of(context);
+    final cast = _store.cast(b, asOf: _asOf);
+    final focus = _focus == null ? null : cast.person(_focus!);
+    final linking = _linking == null ? null : cast.person(_linking!);
+    final media = MediaQuery.of(context);
+    final panel = focus != null && linking == null;
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 6, 20, 8),
-      child: Column(
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Flexible(
-               child: Semantics(
-                button: true,
-                label: 'Chapter ${book.ribbon}. Change chapter',
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: () => showChapterPicker(context, book),
-                  child: Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(book.ribbon == 0 ? 'NOT STARTED' : 'CHAPTER',
-                            style: sans(11.5, weight: 650, spacing: 1.4, color: s.faint)),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.baseline,
-                          textBaseline: TextBaseline.alphabetic,
-                          children: [
-                            AnimatedSwitcher(
-                              duration: const Duration(milliseconds: 260),
-                              transitionBuilder: (c, a) => FadeTransition(
-                                opacity: a,
-                                child: SlideTransition(
-                                    position: Tween(
-                                            begin: const Offset(0, 0.25),
-                                            end: Offset.zero)
-                                        .animate(a),
-                                    child: c),
-                              ),
-                              child: Text('${book.ribbon}',
-                                  key: ValueKey(book.ribbon),
-                                  style: serif(64, weight: 420, color: s.ink, height: 1.0, spacing: -1.5)),
-                            ),
-                            if (total != null)
-                              Flexible(
-                                child: Text('  of $total',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.fade,
-                                    softWrap: false,
-                                    style: sans(15, color: s.dim)),
-                              ),
-                            Icon(Icons.expand_more_rounded, color: s.faint, size: 20),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
+    return PopScope(
+      canPop: focus == null && _asOf == null && linking == null,
+      onPopInvokedWithResult: (did, _) {
+        if (did) return;
+        if (_linking != null) {
+          setState(() => _linking = null);
+        } else if (focus != null) {
+          _focusOn(null);
+        } else {
+          _now();
+        }
+      },
+      child: Scaffold(
+        resizeToAvoidBottomInset: false,
+        body: Stack(children: [
+          Positioned.fill(
+            child: Semantics(
+              label: 'Map of ${peopleCount(cast.people.length)}. Find someone gives you a list.',
+              child: MapView(
+                key: _map,
+                cast: cast,
+                focus: linking?.id ?? focus?.id,
+                insets: EdgeInsets.only(
+                  top: media.padding.top + 60,
+                  bottom: panel ? media.size.height * .44 : (_asOf != null ? 128 : 88) + media.padding.bottom,
                 ),
-               ),
+                onPerson: (x) {
+                  hideSlip();
+                  if (linking == null) {
+                    _focusOn(x.id == _focus ? null : x.id);
+                  } else if (x.id != linking.id) {
+                    _connect(b, linking, x);
+                  }
+                },
+                onEmpty: () => linking != null ? setState(() => _linking = null) : _focusOn(null),
+                onMoved: _asOf != null ? null : _store.move,
               ),
-              const SizedBox(width: 12),
-              if (book.isFinished)
-                _Pill(
-                  icon: Icons.check_rounded,
-                  label: 'Finished',
-                  onTap: null,
-                )
-              else if (atEnd)
-                _Pill(
-                  icon: Icons.flag_rounded,
-                  label: 'I finished it',
-                  onTap: () => showFinish(context, book),
-                  strong: true,
-                )
-              else
-                _Pill(
-                  icon: Icons.arrow_forward_rounded,
-                  label: book.ribbon == 0 ? 'Start ch. 1' : 'Read ch. ${book.ribbon + 1}',
-                  onTap: advance,
-                  strong: true,
-                ),
-            ],
+            ),
           ),
-          const SizedBox(height: 12),
-          _ChapterRail(book: book),
-        ],
+          if (_store.cast(b).people.isEmpty) const _Empty(),
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            child: ColoredBox(
+              color: linking != null ? p.ink : p.ground,
+              child: SafeArea(
+                bottom: false,
+                child: linking != null
+                    ? _LinkBar(
+                        name: shortName(linking.name),
+                        onCancel: () => setState(() => _linking = null),
+                        onNew: () {
+                          setState(() => _linking = null);
+                          _someoneNew(b, tieTo: linking.id);
+                        },
+                      )
+                    : PageTop(b.title, actions: [
+                        if (cast.people.isNotEmpty)
+                          IconButton(
+                            tooltip: 'Find someone',
+                            icon: Icon(Icons.search_sharp, color: p.ink, size: 27),
+                            onPressed: () async {
+                              final id = await openPage<String>(context, b.hue, FindPage(bookId: b.id, asOf: _asOf));
+                              if (id != null && mounted) _focusOn(id);
+                            },
+                          ),
+                        IconButton(
+                          tooltip: 'More',
+                          icon: Icon(Icons.more_vert_sharp, color: p.ink, size: 27),
+                          onPressed: () => _more(b, cast),
+                        ),
+                      ]),
+              ),
+            ),
+          ),
+          if (_asOf != null && !panel)
+            Positioned(left: 0, right: 0, bottom: 0, child: _backBar(context, _store.cast(b).lastChapter))
+          else if (!panel && linking == null)
+            Positioned(left: 0, right: 0, bottom: 0, child: _bar(context, b)),
+          if (panel)
+            PersonPanel(
+              key: ValueKey(focus.id),
+              cast: cast,
+              person: focus,
+              past: _asOf != null,
+              onClose: () => _focusOn(null),
+              onOther: _focusOn,
+              onConnect: () {
+                setState(() => _linking = focus.id);
+                // Everybody has to be in reach to be tapped.
+                WidgetsBinding.instance.addPostFrameCallback((_) => _map.currentState?.fit());
+              },
+              onNote: () => _happened(b, about: focus.id),
+            ),
+        ]),
       ),
     );
   }
-}
 
-class _Pill extends StatelessWidget {
-  const _Pill({required this.icon, required this.label, this.onTap, this.strong = false});
-  final IconData icon;
-  final String label;
-  final VoidCallback? onTap;
-  final bool strong;
-  @override
-  Widget build(BuildContext context) {
-    final s = Syl.of(context);
-    final bg = strong ? s.ribbon : s.raised;
-    final fg = strong ? s.onRibbon : s.ink;
-    return Semantics(
-      button: onTap != null,
-      label: label,
-      child: Material(
-        color: bg,
-        borderRadius: BorderRadius.circular(30),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(30),
-          onTap: onTap,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 48),
-            padding: const EdgeInsets.symmetric(horizontal: 18),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Text(label, style: sans(15, weight: 650, color: fg)),
-              const SizedBox(width: 8),
-              Icon(icon, size: 18, color: fg),
+  Widget _bar(BuildContext context, Book b) {
+    final p = Paper.of(context);
+    final media = MediaQuery.of(context);
+    // Room for three buttons, on a narrow phone or with large text too.
+    final scale = media.textScaler.scale(1).clamp(1.0, 1.25);
+    final tight = media.size.width / scale < 350;
+    return SafeArea(
+      top: false,
+      child: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.25,
+        child: Narrow(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+            child: Row(children: [
+            Slab('${tight ? 'Ch.' : 'Chapter'} ${b.now}',
+                semantics: 'You are on chapter ${b.now}. Change', height: 62, size: 20, color: p.field, onTap: () => _chapter(b)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Slab('Someone new',
+                  icon: tight ? null : Icons.person_add_alt_1_sharp, strong: true, height: 62, size: tight ? 21 : 23, onTap: () => _someoneNew(b)),
+            ),
+            const SizedBox(width: 8),
+            Slab('', icon: Icons.edit_sharp, semantics: 'Something happened', height: 62, size: 23, color: p.field, onTap: () => _happened(b)),
             ]),
           ),
         ),
       ),
     );
   }
-}
 
-/// A ruler of chapters. Read chapters carry the ribbon colour; notes are
-/// small ticks above; past the ribbon is hatched.
-class _ChapterRail extends StatelessWidget {
-  const _ChapterRail({required this.book});
-  final Book book;
-  @override
-  Widget build(BuildContext context) {
-    final s = Syl.of(context);
-    final store = StoreScope.of(context);
-    final total = book.chapters ?? (book.ribbon + 8);
-    final withNotes = <int>{
-      for (final n in store.lib.notes)
-        if (n.bookId == book.id) n.chapter
-    };
-    return Semantics(
-      label: 'Chapter ruler, ${book.ribbon} of $total read',
-      child: SizedBox(
-        height: 22,
-        child: CustomPaint(
-          size: const Size(double.infinity, 22),
-          painter: _RailPainter(
-            total: total,
-            ribbon: book.isFinished ? total : book.ribbon,
-            notes: withNotes,
-            read: s.ribbon,
-            unread: s.line,
-            tick: s.ink,
-            dim: s.faint,
-          ),
+  Widget _backBar(BuildContext context, int last) {
+    final p = Paper.of(context);
+    final n = last < 1 ? 1 : last;
+    final at = _asOf!.clamp(1, n);
+    return ColoredBox(
+      color: p.ink,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 8, 8),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Row(children: [
+              Expanded(child: Text('After chapter $at', style: sign(26, color: p.ground))),
+              TextButton(onPressed: _now, child: Text('Back to now', style: sign(20, color: p.ground))),
+            ]),
+            Row(children: [
+              IconButton(
+                tooltip: _play == null ? 'Play the story' : 'Pause',
+                iconSize: 34,
+                icon: Icon(_play == null ? Icons.play_arrow_sharp : Icons.pause_sharp, color: p.ground),
+                onPressed: n < 2 ? null : () => _playBack(n),
+              ),
+              Expanded(
+                child: SliderTheme(
+                  data: SliderThemeData(
+                    trackHeight: 8,
+                    activeTrackColor: p.ground,
+                    inactiveTrackColor: p.ground.withValues(alpha: .3),
+                    thumbColor: p.ground,
+                    overlayColor: p.ground.withValues(alpha: .12),
+                    trackShape: const RectangularSliderTrackShape(),
+                    tickMarkShape: SliderTickMarkShape.noTickMark,
+                  ),
+                  child: Slider(
+                    value: at.toDouble(),
+                    min: 1,
+                    max: n < 2 ? 2 : n.toDouble(),
+                    divisions: n < 2 ? 1 : n - 1,
+                    semanticFormatterCallback: (v) => 'Chapter ${v.round()}',
+                    onChanged: (v) {
+                      _play?.cancel();
+                      setState(() {
+                        _play = null;
+                        _asOf = v.round().clamp(1, n);
+                      });
+                    },
+                  ),
+                ),
+              ),
+            ]),
+          ]),
         ),
       ),
     );
   }
 }
 
-class _RailPainter extends CustomPainter {
-  _RailPainter({
-    required this.total,
-    required this.ribbon,
-    required this.notes,
-    required this.read,
-    required this.unread,
-    required this.tick,
-    required this.dim,
-  });
-  final int total, ribbon;
-  final Set<int> notes;
-  final Color read, unread, tick, dim;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (total <= 0) return;
-    final gap = total > 40 ? 1.0 : 2.0;
-    final w = (size.width - gap * (total - 1)) / total;
-    final barY = size.height - 6;
-    for (var i = 1; i <= total; i++) {
-      final x = (i - 1) * (w + gap);
-      final isRead = i <= ribbon;
-      final r = RRect.fromRectAndRadius(
-          Rect.fromLTWH(x, barY, w, 6), const Radius.circular(1.5));
-      canvas.drawRRect(r, Paint()..color = isRead ? read : unread);
-      // Notes only show as ticks where you can see them.
-      if (notes.contains(i) && isRead) {
-        canvas.drawCircle(Offset(x + w / 2, barY - 7), 2,
-            Paint()..color = tick.withValues(alpha: 0.7));
-      }
-    }
-    // The ribbon end: a small swallowtail marker.
-    if (ribbon > 0 && ribbon < total) {
-      final x = ribbon * (w + gap) - gap / 2;
-      final p = Path()
-        ..moveTo(x - 4, 0)
-        ..lineTo(x + 4, 0)
-        ..lineTo(x + 4, barY - 2)
-        ..lineTo(x, barY - 5)
-        ..lineTo(x - 4, barY - 2)
-        ..close();
-      canvas.drawPath(p, Paint()..color = read);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_RailPainter o) =>
-      o.total != total || o.ribbon != ribbon || o.notes.length != notes.length || o.read != read;
-}
-
-class _Tabs extends StatelessWidget {
-  const _Tabs({required this.index, required this.labels, required this.onChanged});
-  final int index;
-  final List<String> labels;
-  final ValueChanged<int> onChanged;
+class _LinkBar extends StatelessWidget {
+  const _LinkBar({required this.name, required this.onCancel, required this.onNew});
+  final String name;
+  final VoidCallback onCancel, onNew;
   @override
   Widget build(BuildContext context) {
-    final s = Syl.of(context);
-    return Container(
-      height: 48,
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: s.surface,
-        borderRadius: BorderRadius.circular(16),
-      ),
+    final p = Paper.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 6, 12, 8),
       child: Row(children: [
-        for (var i = 0; i < labels.length; i++)
-          Expanded(
-            child: Semantics(
-              selected: i == index,
-              button: true,
-              label: labels[i],
-              child: GestureDetector(
-                onTap: () => onChanged(i),
-                behavior: HitTestBehavior.opaque,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  decoration: BoxDecoration(
-                    color: i == index ? s.raised : Colors.transparent,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(labels[i],
-                      style: sans(15,
-                          weight: i == index ? 650 : 500,
-                          color: i == index ? s.ink : s.dim)),
-                ),
-              ),
-            ),
-          ),
+        IconButton(tooltip: 'Cancel', onPressed: onCancel, icon: Icon(Icons.close_sharp, color: p.ground)),
+        Expanded(child: Text('Tap who $name is connected to', style: sign(21, color: p.ground))),
+        const SizedBox(width: 8),
+        Slab('Not here yet', size: 18, height: 46, color: p.ground, ink: p.ink, onTap: onNew),
       ]),
     );
   }
 }
 
-class _Margin extends StatelessWidget {
-  const _Margin({super.key, required this.lens, required this.onName});
-  final Lens lens;
-  final void Function(String) onName;
-
+class _Empty extends StatelessWidget {
+  const _Empty();
   @override
   Widget build(BuildContext context) {
-    final s = Syl.of(context);
-    final groups = lens.chaptersOfThisBook();
-    final folded = lens.foldedInThisBook;
-    final earlier = lens.visibleNotes.where((n) => n.bookId != lens.book.id).length;
-
-    if (groups.isEmpty && folded == 0) {
-      return ListView(
-        padding: const EdgeInsets.fromLTRB(28, 40, 28, 20),
-        children: [
-          Text('An empty margin.',
-              style: serif(26, weight: 400, italic: true, color: s.ink)),
-          const SizedBox(height: 10),
-          Text(
-            'Write a line below whenever something happens. Put @ before a new name '
-            '(@Tom Bombadil) and it joins the Codex. After that, SYL spots the name by itself.',
-            style: sans(15.5, color: s.dim, height: 1.5),
-          ),
-          if (earlier > 0) ...[
-            const SizedBox(height: 18),
-            Text(
-                'Your Codex already knows $earlier notes from earlier books in this series.',
-                style: sans(15, color: s.dim)),
-          ],
-        ],
-      );
-    }
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(0, 8, 20, 24),
-      children: [
-        if (folded > 0)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 0, 14),
-            child: FoldedEdge(
-              label: folded == 1
-                  ? '1 note past your ribbon is folded away. It opens when you get there.'
-                  : '$folded notes past your ribbon are folded away. They open when you get there.',
-            ),
-          ),
-        for (var gi = 0; gi < groups.length; gi++)
-          _ChapterGroup(
-            chapter: groups[gi].key,
-            notes: groups[gi].value,
-            lens: lens,
-            onName: onName,
-            isCurrent: groups[gi].key == lens.book.ribbon,
-            isLast: gi == groups.length - 1,
-          ),
-      ],
-    );
-  }
-}
-
-class _ChapterGroup extends StatelessWidget {
-  const _ChapterGroup({
-    required this.chapter,
-    required this.notes,
-    required this.lens,
-    required this.onName,
-    required this.isCurrent,
-    required this.isLast,
-  });
-  final int chapter;
-  final List<Note> notes;
-  final Lens lens;
-  final void Function(String) onName;
-  final bool isCurrent;
-  final bool isLast;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = Syl.of(context);
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // The gutter: chapter number, and the ribbon running down the
-          // margin through everything you've read.
-          SizedBox(
-            width: 64,
-            child: Stack(
-              children: [
-                Positioned(
-                  left: 20,
-                  top: 0,
-                  bottom: 0,
-                  width: 3,
-                  child: ColoredBox(
-                      color: isCurrent ? s.ribbon : s.ribbon.withValues(alpha: 0.35)),
-                ),
-                Positioned(
-                  left: 32,
-                  top: 6,
-                  right: 0,
-                  child: Text('$chapter',
-                      style: serif(20, weight: 500, color: isCurrent ? s.ribbon : s.dim, height: 1)),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: Padding(
-              padding: EdgeInsets.only(bottom: isLast ? 8 : 22),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final n in notes)
-                    Semantics(
-                      button: true,
-                      label: 'Note: ${n.text}. Tap to edit',
-                      excludeSemantics: false,
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(10),
-                        onTap: () => showNoteEditor(context, lens.book, n),
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(6, 4, 6, 10),
-                          child: NoteText(n.text, matcher: lens.matcher, onName: onName),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Codex extends StatelessWidget {
-  const _Codex({
-    super.key,
-    required this.lens,
-    required this.search,
-    required this.focus,
-    required this.kind,
-    required this.onKind,
-    required this.onOpen,
-  });
-  final Lens lens;
-  final TextEditingController search;
-  final FocusNode focus;
-  final EntryKind? kind;
-  final ValueChanged<EntryKind?> onKind;
-  final void Function(String) onOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = Syl.of(context);
-    return ValueListenableBuilder(
-      valueListenable: search,
-      builder: (context, value, _) {
-        final q = value.text;
-        var list = lens.search(q);
-        if (kind != null) list = list.where((v) => v.entry.kind == kind).toList();
-        final noteHits = q.trim().length >= 3 ? lens.searchNotes(q) : const <Note>[];
-        final counts = {
-          for (final k in EntryKind.values)
-            k: lens.entries.where((v) => v.entry.kind == k).length
-        };
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(20, 6, 20, 24),
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          children: [
-            TextField(
-              controller: search,
-              focusNode: focus,
-              textInputAction: TextInputAction.search,
-              style: sans(16, color: s.ink),
-              decoration: InputDecoration(
-                hintText: 'Who is this again?',
-                prefixIcon: Icon(Icons.search_rounded, color: s.faint),
-                suffixIcon: q.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: 'Clear',
-                        icon: const Icon(Icons.close_rounded),
-                        onPressed: search.clear),
-              ),
-            ),
-            const SizedBox(height: 12),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(children: [
-                _Chip(label: 'All', selected: kind == null, onTap: () => onKind(null)),
-                for (final k in EntryKind.values)
-                  if (counts[k]! > 0)
-                    _Chip(
-                      label: '${k.plural} ${counts[k]}',
-                      icon: kindIcon(k),
-                      selected: kind == k,
-                      onTap: () => onKind(kind == k ? null : k),
-                    ),
-              ]),
-            ),
+    final p = Paper.of(context);
+    return IgnorePointer(
+      child: Align(
+        alignment: const Alignment(0, -.12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 34),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            CustomPaint(size: const Size(210, 116), painter: _Blanks(p.land)),
+            const SizedBox(height: 14),
+            Text('Who have you met so far?', textAlign: TextAlign.center, style: sign(34, color: p.ink)),
             const SizedBox(height: 8),
-            if (list.isEmpty && q.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Nobody called "$q" yet.',
-                        style: serif(20, italic: true, color: s.ink)),
-                    const SizedBox(height: 10),
-                    FilledButton.tonalIcon(
-                      style: FilledButton.styleFrom(
-                          backgroundColor: s.raised, foregroundColor: s.ink),
-                      onPressed: () async {
-                        final k = await pickKind(context, q.trim());
-                        if (k == null || !context.mounted) return;
-                        final e = StoreScope.read(context)
-                            .addEntry(lens.book, q.trim(), k);
-                        search.clear();
-                        onOpen(e.id);
-                      },
-                      icon: const Icon(Icons.add_rounded),
-                      label: Text('Add "${q.trim()}" to the Codex'),
-                    ),
-                  ],
-                ),
-              ),
-            for (final v in list) _EntryRow(view: v, lens: lens, onTap: () => onOpen(v.entry.id)),
-            if (noteHits.isNotEmpty) ...[
-              const SizedBox(height: 18),
-              SectionLabel('In your notes'),
-              for (final n in noteHits)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        width: 40,
-                        child: Text('${n.chapter}',
-                            style: serif(16, weight: 500, color: s.dim)),
-                      ),
-                      Expanded(
-                        child: NoteText(n.text,
-                            matcher: lens.matcher,
-                            onName: onOpen,
-                            style: serif(16, color: s.ink, height: 1.4)),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-            if (lens.foldedEntries > 0 && q.isEmpty) ...[
-              const SizedBox(height: 16),
-              FoldedEdge(
-                label: lens.foldedEntries == 1
-                    ? '1 entry you haven\'t met yet is folded away.'
-                    : '${lens.foldedEntries} entries you haven\'t met yet are folded away.',
-              ),
-            ],
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _Chip extends StatelessWidget {
-  const _Chip({required this.label, required this.selected, required this.onTap, this.icon});
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  final IconData? icon;
-  @override
-  Widget build(BuildContext context) {
-    final s = Syl.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: Semantics(
-        selected: selected,
-        button: true,
-        label: label,
-        child: Material(
-          color: selected ? s.ink : Colors.transparent,
-          shape: StadiumBorder(side: BorderSide(color: selected ? s.ink : s.line)),
-          child: InkWell(
-            customBorder: const StadiumBorder(),
-            onTap: onTap,
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 40),
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                if (icon != null) ...[
-                  Icon(icon, size: 16, color: selected ? s.bg : s.dim),
-                  const SizedBox(width: 6),
-                ],
-                Text(label,
-                    style: sans(14, weight: 550, color: selected ? s.bg : s.ink)),
-              ]),
-            ),
-          ),
+            Text('Add the first person. They get a face and a place on this map.',
+                textAlign: TextAlign.center, style: text(19, color: p.ink)),
+          ]),
         ),
       ),
     );
   }
 }
 
-class _EntryRow extends StatelessWidget {
-  const _EntryRow({required this.view, required this.lens, required this.onTap});
-  final EntryView view;
-  final Lens lens;
-  final VoidCallback onTap;
+/// Three blank paper people, waiting.
+class _Blanks extends CustomPainter {
+  _Blanks(this.color);
+  final Color color;
+  static const _head = [
+    Offset(-12, -30), Offset(4, -33), Offset(17, -26), Offset(24, -10), Offset(20, 10), //
+    Offset(9, 26), Offset(-8, 27), Offset(-20, 12), Offset(-24, -10),
+  ];
+  static const _body = [
+    Offset(-40, 50), Offset(-34, 36), Offset(-11, 28), Offset(11, 28), Offset(34, 35), Offset(40, 50), //
+  ];
+  @override
+  void paint(Canvas c, Size s) {
+    for (final (x, k) in const [(-66.0, .82), (66.0, .82), (0.0, 1.05)]) {
+      c.save();
+      c.translate(s.width / 2 + x, s.height - 50 * k);
+      c.scale(k);
+      c.drawPath(Path()..addPolygon(_head, true)..addPolygon(_body, true), Paint()..color = color);
+      c.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Blanks o) => o.color != color;
+}
+
+class SheetMenu extends StatelessWidget {
+  const SheetMenu(this.items, {super.key});
+  final List<(String, IconData, String)> items;
   @override
   Widget build(BuildContext context) {
-    final s = Syl.of(context);
-    final e = view.entry;
-    final line = view.line;
-    return Semantics(
-      button: true,
-      label: '${e.name}, ${e.kind.label}, ${view.notes.length} notes',
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: s.line)),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 3, right: 14),
-                child: Icon(kindIcon(e.kind), size: 20, color: s.faint),
+    final p = Paper.of(context);
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final i in items)
+            InkWell(
+              onTap: () => Navigator.pop(context, i.$1),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 15),
+                child: Row(children: [
+                  Icon(i.$2, color: p.ink, size: 26),
+                  const SizedBox(width: 18),
+                  Expanded(child: Text(i.$3, style: text(20, weight: FontWeight.w700, color: p.ink))),
+                ]),
               ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(e.name, style: serif(20, weight: 480, color: s.ink, height: 1.2)),
-                    if (line != null) ...[
-                      const SizedBox(height: 4),
-                      Text(line.text,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: sans(14.5, color: s.dim, height: 1.4)),
-                    ] else
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text('No notes yet',
-                            style: sans(14, color: s.faint)),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text('${view.notes.length}',
-                      style: serif(18, weight: 500, color: s.ink)),
-                  Text('ch. ${view.lastChapterSeen}',
-                      style: sans(12, color: s.faint, features: tabular)),
-                ],
-              ),
-            ],
-          ),
-        ),
+            ),
+        ]),
       ),
     );
   }

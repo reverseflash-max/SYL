@@ -1,63 +1,79 @@
 # SYL 2
 
-SYL rebuilt from a blank page. Same purpose (a spoiler-safe companion for
-long books), new structure, new interface.
+A map of everyone in the book you're reading.
 
-**The idea in one line:** you jot one line whenever something happens, and
-everything else (the Codex of people, places and things, the recap, the
-reading log) builds itself from those lines.
+Open a book and you're looking at its people: who they are, where they belong
+and what's between them. You add someone by typing a name. You never have to
+type up what you've read.
+
+## How people get on the map
+
+| You do | SYL does |
+| --- | --- |
+| Type a name | Draws them and gives them a place |
+| Type `thief, red hair, works for camon` | Draws the hood and the hair, adds Camon, connects them |
+| Type `vin joins kelsier's crew and doesn't trust dockson` | Works out the people, the ties and the group. No symbols, no capitals |
+| Photograph a page | Reads it on the phone and lists the names on it |
+| Add the EPUB | Each time you finish a chapter, shows who was new in it. Never looks past it |
+| Share a passage from another app | Finds the names in it |
+
+All of that runs on the phone, without AI or a connection.
 
 ## How it's put together
 
 ```
-lib/core/   no Flutter UI in here; all of it is unit tested
-  model.dart     Book, Note, Entry, ReadEvent, Settings, Library (one JSON document)
-  mentions.dart  finds names in notes; links are never stored, always found
-  shield.dart    Lens: the world as you know it at your ribbon. Every screen
-                 and the AI read notes only through a Lens.
-  stats.dart     reading log derived from ribbon moves (a night ends at 4 AM)
-  ai.dart        optional, grounded: answers must cite notes; uncited
-                 sentences and names the notes never mention are dropped
-  store.dart     the only code that changes or saves data; atomic saves,
-                 merge-on-import with tombstones
-  sample.dart    a sample library for first launch and the web preview
-lib/ui/     screens: shelf, book (margin + codex + composer), entry, year,
-            settings, add/edit book, and the sheets
-tools/import_syl1.py   converts an old SYL data folder into a backup to import
+lib/core/   no Flutter widgets in here
+  model.dart        Book, Person, Tie, Note, Library (one JSON document)
+  understand.dart   reads a plain sentence: people, ties, groups, deaths
+  names.dart        finds the names in running text
+  book_text.dart    opens EPUB and text files, chapter by chapter
+  looks.dart        turns words and a name into a portrait
+  patchwork.dart    lays a whole cast out: one patch per group, never overlapping
+  layout.dart       finds a newcomer the nearest free spot; nobody else moves
+  cast.dart         the map now, or as it stood after an earlier chapter
+  store.dart        the only code that changes or saves data
+  migrate.dart      turns notes from the first SYL 2 into people and ties
+  year.dart         everyone you met in a year
+  ai.dart           optional, off by default; answers only from the map
+lib/ui/       screens
+lib/platform/ text recognition, phone only
+tools/import_syl1.py   converts an old SYL data folder into a backup
+tools/draw_art.dart    draws the icons and store graphics with the app's own code
 ```
 
-## The rules it keeps
+## Rules it keeps
 
-- Notes are the only thing you type. Entries come from names (`@Name` the
-  first time, then SYL spots the name on its own).
-- Nothing reaches the screen or the AI without going through a `Lens`.
-- No outside data that can't be placed in a chapter. That's why Wikidata is
-  gone, and Open Library is used only for titles, authors and covers.
-- AI is optional and off by default. The app is complete without it.
-- One file on the phone; export and import merge, so no sync server is needed.
+- **You wrote it, so it can't spoil you.** Nothing you added is ever hidden.
+  "Look back" replays the map chapter by chapter when you want to.
+- **People stay where they are.** Someone new takes the nearest free spot.
+  Anyone you drag stays put. "Tidy the map" is the only thing that rearranges
+  everyone, and it can be undone.
+- **A tie has a history.** When enemies become friends, the earlier chapter
+  still shows them as enemies.
+- **Every line can be told apart without colour.** Family is a double line,
+  enemies a jagged one, service an arrow, love a heart, acquaintance dashes.
+- **Saves can't be cut in half.** Each save is written beside the old file
+  and then swapped in. A file that can't be read is kept, never overwritten.
 
-## Running it
+## The look
+
+Coloured paper and scissors. Each book is printed on its own colour, which
+fills the screen. Shapes are cut, so corners are a little off. No shadows,
+gradients, outlines or pills. Portraits are drawn in code from polygons
+(`lib/ui/face.dart`); there are no image files and no generated pictures.
+
+Type: Londrina Solid and Alegreya Sans, both under the SIL Open Font License.
+The sample text of *Pride and Prejudice* is in the public domain.
+
+## Working on it
 
 ```
-cd next
 flutter pub get
-flutter test
-flutter run                                     # a phone or emulator
-flutter build web --no-web-resources-cdn        # preview; opens on the sample library
+flutter test                       # people using the app on four screen sizes
+flutter run -d chrome              # everything except photos and sharing
+flutter test tools/draw_art.dart   # after changing the portraits
 ```
 
-APKs are built by `.github/workflows/syl2-apk.yml` and published as the
-`syl2-latest` release. The app id is `app.syl.next`, so it installs beside the
-first SYL app and doesn't touch its data or its `apk-latest` release.
-
-## Bringing your old library across
-
-```
-python next/tools/import_syl1.py C:\Users\V\SYL_Project\data
-```
-
-That writes `syl-import.json`. Put it on the phone and use Settings > Import.
-Wikidata descriptions, Wikidata aliases and AI biographies are left behind on
-purpose, because none of them know which chapter you're on.
-
-Fonts: Fraunces and Inter, both SIL Open Font License (`assets/fonts/`).
+Every push that touches `next/` builds and publishes the
+[syl2-latest](https://github.com/reverseflash-max/SYL/releases/tag/syl2-latest)
+release, and runs `integration_test/` on an Android emulator.

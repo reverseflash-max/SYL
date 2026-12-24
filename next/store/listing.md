@@ -6,8 +6,8 @@ Everything the Play Console asks for, ready to paste. Character limits are Googl
 
 | Field | Text |
 | --- | --- |
-| App name (30) | SYL: spoiler-safe book notes |
-| Short description (80) | Jot a line as you read. SYL builds your Codex and never spoils what's next. |
+| App name (30) | SYL: book character map |
+| Short description (80) | Who is this again? A map of everyone in the book you're reading. |
 | Category | Books & Reference |
 | Tags | Reading, Notes, Books |
 | Contact email | (your support address) |
@@ -15,36 +15,33 @@ Everything the Play Console asks for, ready to paste. Character limits are Googl
 
 ## Full description (4000)
 
-Long books have a lot of people in them. SYL remembers them for you, without ever spoiling what comes next.
+Long books have a lot of people in them. SYL puts them on a map, with faces.
 
-**Jot a line, that's the whole job**
-Whenever something happens, write one line: "Strider is really Aragorn, a ranger." SYL pins it to the chapter you're on. Put @ before a new name the first time, and from then on SYL spots that name in every note by itself.
+**Open a book, see everyone**
+Who they are, which side they're on, who they love, who they work for and who they can't stand. Tap a face and the rest steps back.
 
-**A Codex that builds itself**
-Every name you write becomes an entry: people, places, things and ideas. Tap any underlined name to see everything you know about them, in chapter order, with the one line that sums them up and who they're most often with.
+**Adding someone takes a name**
+Type "Vin" and she's on the map. Type "street thief, red hair, works for Camon" and her portrait gets a hood and red hair, Camon is added too, and the two are connected.
+
+**Or let SYL find them**
+- Photograph the page. SYL lists the names on it, and you tap the ones worth keeping.
+- Add the EPUB. Each time you finish a chapter, SYL shows who was new in it. It never looks past where you are.
+- Select a name in another app and send it over.
+
+**People change sides**
+When enemies become friends, say so. SYL remembers which chapter it happened in, and you can play the whole map back from chapter one.
 
 **"Who is this again?"**
-Search names, other names and your notes from anywhere in the book. The answer is your own words.
+Search by name, or by what you do remember: "innkeeper".
 
-**Spoiler-safe by design**
-A ribbon marks your chapter. Notes past it are folded away until you get there: rereads, series and moving back are all handled. SYL brings in nothing from the internet that could give the plot away.
+**Everyone you met this year**
+One group photo of every character you put on a map, wearing the colours of their books.
 
-**Previously…**
-Come back after a day away and SYL shows where you left off: your last notes and the people you'll need.
+**Yours**
+Works offline. No account, no ads, no tracking. Back up to a file whenever you like.
 
-**A reading log you never have to fill in**
-Moving to the next chapter is the log. See the nights you read, your year at a glance, and your goal for the year. No streaks to lose.
-
-**Series that remember**
-Books in a series share one Codex, so book two starts knowing book one, and a reread of book one never shows notes from book two.
-
-**Yours, on your phone**
-No account, no ads, no tracking. Back up to a file and import it on any phone; imports merge, so nothing is lost.
-
-**Optional AI that has to show its sources**
-Off by default. Switch it on with your own server (LM Studio, Ollama, or a cloud key) to ask questions about your notes. Every sentence must cite your notes, and SYL removes any that don't.
-
-Two themes: Ink for reading in bed, Paper for daylight.
+**AI, only if you want it**
+Off by default, and nothing above needs it. Connect your own server to ask questions about your map. SYL removes any sentence your map doesn't back up.
 
 ## Store graphics (in this folder)
 
@@ -59,13 +56,13 @@ Two themes: Ink for reading in bed, Paper for daylight.
 | Question | Answer |
 | --- | --- |
 | Does the app collect or share user data? | No |
-| Is data encrypted in transit? | Yes (Open Library over HTTPS; the AI server is the user's choice) |
+| Is data encrypted in transit? | The only connection SYL makes itself is to an AI server the user sets up |
 | Can users ask for data to be deleted? | Data never leaves the device; uninstalling deletes it |
 | Ads | No ads |
 | Target audience | 13 and over |
 | Content rating | Everyone (no user-to-user content, no purchases) |
 
-Note for the form: book searches send the typed title to Open Library, and the optional AI sends notes to a server the user configures. Neither is collected by the developer, which is why both answers above are "No".
+Note for the form: the optional AI sends the map to a server the user configures. Page photos are read by ML Kit on the device; check Google's [ML Kit data disclosure](https://developers.google.com/ml-kit/android-data-disclosure) for the diagnostics it reports and declare those if the form asks.
 
 ## Release
 
