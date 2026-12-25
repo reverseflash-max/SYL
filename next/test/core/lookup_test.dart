@@ -53,7 +53,8 @@ void main() {
     final probe = Store();
     await probe.load();
     await probe.flush();
-    final file = dir.listSync(recursive: true).whereType<File>().firstWhere((f) => f.path.endsWith('.json'));
+    final file = File('${dir.path}/syl.json');
+    expect(file.existsSync(), isTrue);
     file.writeAsStringSync(before);
 
     final s = Store();
