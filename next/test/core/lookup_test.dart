@@ -25,8 +25,17 @@ void main() {
     final f = await l.facts(hits.first);
     expect(f.series, 'Mistborn');
     expect(f.number, 1);
-    expect(f.chapters.length, 6);
+    expect(f.chapters, ['Ash', 'Mist', 'Coins', 'Copper', 'Tin', 'Iron']);
     expect(await l.cover(hits.first.coverId!), isNotNull);
+  });
+
+  test('a table of contents is only trusted when it looks like chapters', () {
+    List<String> t(List<String> l) => tidyChapters([for (final x in l) ('', x)]).names;
+    expect(t(['Dune', "Muad'Dib", 'The Prophet', 'Appendix I', 'Map']), isEmpty);
+    expect(t(['PART ONE', 'Chapter One', 'Chapter Two', 'Chapter Three', 'Chapter Four', 'Chapter Five', 'Epilogue']), ['', '', '', '', '']);
+    expect(t(['I. A Party', 'II. Shadow', 'III. Three', 'IV. A Cut', 'V. Mushrooms', 'I. Many Meetings', 'II. The Council']),
+        ['A Party', 'Shadow', 'Three', 'A Cut', 'Mushrooms', 'Many Meetings', 'The Council']);
+    expect(t([for (var i = 0; i < 12; i++) 'I Meet Number $i']).length, 12);
   });
 
   test('no connection is an error you can catch, not a crash', () async {

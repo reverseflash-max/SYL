@@ -24,12 +24,16 @@ http.Client fakeLibrary() => MockClient((r) async {
       if (r.url.path == '/works/OL2W/editions.json') {
         return json({
           'entries': [
-            {'title': 'x'},
             {
+              'languages': [{'key': '/languages/fre'}],
+              'table_of_contents': [for (var i = 1; i < 30; i++) {'title': '$i. Le chapitre'}],
+            },
+            {
+              'languages': [{'key': '/languages/eng'}],
               'table_of_contents': [
                 {'title': 'Prologue'},
                 {'title': 'PART ONE: THE SURVIVOR'},
-                for (final c in ['Ash', 'Mist', 'Coins', 'Copper', 'Tin']) {'title': '1. $c'},
+                for (final c in ['Ash', 'Mist', 'Coins', 'Copper', 'Tin', 'Iron'].indexed) {'label': '${c.$1 + 1}', 'title': c.$2},
               ]
             },
           ]
@@ -60,7 +64,7 @@ http.Client fakeLibrary() => MockClient((r) async {
           }
         });
       }
-      if (q['ids'] == 'Q20') {
+      if (q['ids']!.startsWith('Q20')) {
         return json({
           'entities': {
             'Q20': {'labels': {'en': {'value': 'Mistborn'}}}

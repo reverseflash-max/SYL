@@ -174,6 +174,8 @@ class _BookPageState extends State<BookPage> {
     final title = _title.text.trim(), series = _series.text.trim();
     var chapters = int.tryParse(_chapters.text.trim());
     if (chapters != null && chapters < 1) chapters = null;
+    final on = int.tryParse(_at.text.trim());
+    if (_text == null && chapters != null && on != null && on > chapters) chapters = on;
     var number = int.tryParse(_number.text.trim()) ?? 1;
     final b = store.lib.book(widget.bookId);
     if (series.isNotEmpty) {

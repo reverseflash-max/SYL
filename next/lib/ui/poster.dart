@@ -31,7 +31,7 @@ Future<Uint8List> drawPoster(Cast cast, Paper paper) async {
     c.translate(0, top);
     c.scale(k);
     c.clipRect(const Rect.fromLTWH(0, 0, vw, vh));
-    MapPainter(cast: cast, paper: paper, center: r.center, zoom: min(vw / r.width, vh / r.height).clamp(.2, 1.6))
+    MapPainter(everyone: true, cast: cast, paper: paper, center: r.center, zoom: min(vw / r.width, vh / r.height).clamp(.2, 1.6))
         .paint(c, const Size(vw, vh));
     c.restore();
   }

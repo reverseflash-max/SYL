@@ -79,49 +79,81 @@ class Lookup {
   Future<BookFacts> facts(FoundBook b) async {
     final work = b.key.split('/').last;
     final got = await Future.wait([
-      _chapters(work).then<Object?>((v) => v).catchError((Object _) => null),
-      _series(work).then<Object?>((v) => v).catchError((Object _) => null),
+      _chapters(work, b.title).then<Object?>((v) => v).catchError((Object _) => null),
+      _series(work, b).then<Object?>((v) => v).catchError((Object _) => null),
     ]);
     final s = got[1] as (String, int?)?;
     return BookFacts(chapters: (got[0] as List<String>?) ?? const [], series: s?.$1, number: s?.$2);
   }
 
-  Future<List<String>> _chapters(String work) async {
+  Future<List<String>> _chapters(String work, String title) async {
     final j = await _get(Uri.https('openlibrary.org', '/works/$work/editions.json', {'limit': '100'}));
-    var best = const <String>[];
+    var best = (names: const <String>[], numbered: false);
     for (final e in _maps(j['entries'])) {
-      final names = tidyChapters([for (final t in _maps(e['table_of_contents'])) '${t['title'] ?? ''}']);
-      if (names.length > best.length) best = names;
+      // A translation has its chapters in another language.
+      final tongues = [for (final l in _maps(e['languages'])) '${l['key']}'];
+      if (tongues.isEmpty ? _plain('${e['title'] ?? ''}') != _plain(title) : !tongues.contains('/languages/eng')) continue;
+      final c = tidyChapters([
+        for (final t in _maps(e['table_of_contents'])) ('${t['label'] ?? ''}', '${t['title'] ?? ''}')
+      ]);
+      if (c.numbered != best.numbered ? c.numbered : c.names.length > best.names.length) best = c;
     }
-    // Three entries are the parts of a book, not its chapters.
-    return best.length < 5 ? const [] : best;
+    return best.names;
   }
 
-  Future<(String, int?)?> _series(String work) async {
+  static String _plain(String s) => s.toLowerCase().replaceFirst(RegExp(r'^(the|an?) '), '').replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
+
+  Future<(String, int?)?> _series(String work, FoundBook b) async {
     Uri api(Map<String, String> q) =>
         Uri.https('www.wikidata.org', '/w/api.php', {...q, 'format': 'json', 'origin': '*'});
-    final hit = await _get(api({'action': 'query', 'list': 'search', 'srsearch': 'haswbstatement:P648=$work', 'srlimit': '1'}));
-    final id = _maps((hit['query'] as Map?)?['search']).firstOrNull?['title'];
-    if (id is! String) return null;
-    final item = await _get(api({'action': 'wbgetentities', 'ids': id, 'props': 'claims'}));
-    final claims = ((item['entities'] as Map?)?[id] as Map?)?['claims'] as Map?;
-    String? series;
-    int? number;
-    for (final c in _maps(claims?['P179'])) {
+    Future<List<String>> ids(String q) async => [
+          for (final r in _maps(((await _get(api({'action': 'query', 'list': 'search', 'srsearch': q, 'srlimit': '8'})))['query'] as Map?)?['search']))
+            if (r['title'] is String) r['title'] as String
+        ];
+    Future<Map> items(List<String> ids, String props) async =>
+        ((await _get(api({'action': 'wbgetentities', 'ids': ids.join('|'), 'props': props, 'languages': 'en'})))['entities'] as Map?) ?? const {};
+    String? label(Object? item) => ((((item as Map?)?['labels'] as Map?)?['en']) as Map?)?['value'] as String?;
+    String? target(Map c) {
       final v = ((c['mainsnak'] as Map?)?['datavalue'] as Map?)?['value'];
-      if (v is! Map || v['id'] is! String) continue;
-      final ord = _maps((c['qualifiers'] as Map?)?['P1545']).firstOrNull?['datavalue'];
-      final n = ord is Map ? int.tryParse('${ord['value']}') : null;
-      // A series that numbers its books beats a loose "same universe".
-      if (series == null || number == null && n != null) {
-        series = v['id'] as String;
-        number = n;
+      return v is Map && v['id'] is String ? v['id'] as String : null;
+    }
+
+    // By its number if Wikidata has it, otherwise by title and author. Films
+    // and games of the same name have no author, or another one.
+    final sure = await ids('haswbstatement:P648=$work');
+    for (final list in [sure, if (b.author.isNotEmpty) await ids('${b.title} haswbstatement:P179 haswbstatement:P50')]) {
+      if (list.isEmpty) continue;
+      final found = await items(list, 'claims|labels');
+      for (final id in list) {
+        final item = found[id] as Map?;
+        final claims = item?['claims'] as Map?;
+        String? series;
+        int? number;
+        for (final c in _maps(claims?['P179'])) {
+          final to = target(c);
+          if (to == null) continue;
+          final ord = _maps((c['qualifiers'] as Map?)?['P1545']).firstOrNull?['datavalue'];
+          final n = ord is Map ? int.tryParse('${ord['value']}') : null;
+          // A series that numbers its books beats a loose "same universe".
+          if (series == null || number == null && n != null) {
+            series = to;
+            number = n;
+          }
+        }
+        if (series == null) continue;
+        final by = [for (final c in _maps(claims?['P50'])) ?target(c)];
+        if (!identical(list, sure) && _plain(label(item) ?? '') != _plain(b.title)) continue;
+        final named = await items([series, ...by.take(4)], 'labels');
+        if (!identical(list, sure)) {
+          final last = _plain(b.author.split(' ').last);
+          if (!by.any((a) => _plain(label(named[a]) ?? '').endsWith(last))) continue;
+        }
+        final name = label(named[series]);
+        // "Harry Potter" rather than "Harry Potter series".
+        if (name != null) return (name.replaceFirst(RegExp(r' (book |novel )?(series|trilogy)$'), ''), number);
       }
     }
-    if (series == null) return null;
-    final named = await _get(api({'action': 'wbgetentities', 'ids': series, 'props': 'labels', 'languages': 'en'}));
-    final label = ((((named['entities'] as Map?)?[series] as Map?)?['labels'] as Map?)?['en'] as Map?)?['value'];
-    return label is String ? (label, number) : null;
+    return null;
   }
 
   Future<Uint8List?> cover(int id, {bool small = false}) async {
@@ -138,25 +170,62 @@ class Lookup {
 
 final _notChapter = RegExp(
   r'^(contents|table of contents|title page|cover|copyright|dedication|epigraph|acknowledge?ments?|maps?|index|'
-  r'glossary|appendix.*|appendices|notes?|about the author|also by.*|foreword.*|preface.*|introduction.*|afterword.*|'
-  r'bibliography|(book|part|volume) (\d+|[ivxlc]+|one|two|three|four|five|six|seven|eight|nine|ten)\b.*)$',
+  r'glossary|appendix.*|appendices|notes?( (on|to) .*)?|about the author|also by.*|foreword.*|preface.*|introduction.*|'
+  r'afterword.*|prologue.*|epilogue.*|bibliography|'
+  r'(book|part|volume) (the )?(\d+|[ivxlc]+|one|two|three|four|five|six|seven|eight|nine|ten|first|second|third|fourth|fifth)\b.*)$',
   caseSensitive: false,
 );
 
-/// A printed table of contents without the parts that aren't chapters, and
-/// without the numbers SYL shows anyway.
-List<String> tidyChapters(List<String> raw) {
-  final out = <String>[];
-  for (final r in raw) {
-    var t = r.replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (t.isEmpty || _notChapter.hasMatch(t)) continue;
-    t = t.replaceFirst(
-        RegExp(r'^(?:chapter\s+)?(?:\d+|[ivxlc]+(?=[.:)]))\s*[.:)\-–—]*\s*', caseSensitive: false), '').trim();
+const _words = [
+  'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', //
+  'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty',
+];
+
+int? _number(String s) {
+  final t = s.toLowerCase();
+  if (int.tryParse(t) case final n?) return n;
+  if (_words.contains(t)) return _words.indexOf(t) + 1;
+  if (!RegExp(r'^[ivxlc]+$').hasMatch(t)) return null;
+  const v = {'i': 1, 'v': 5, 'x': 10, 'l': 50, 'c': 100};
+  var n = 0;
+  for (var i = 0; i < t.length; i++) {
+    final a = v[t[i]]!, b = i + 1 < t.length ? v[t[i + 1]]! : 0;
+    n += a < b ? -a : a;
+  }
+  return n;
+}
+
+final _front = RegExp(r'^(?:(chapter)\s+([\divxlc]+|[a-z]+)|(\d+)(?=[\s.:)\-–—]|$)|([ivxlc]+)(?=[.:)]|$))\s*[.:)\-–—]*\s*', caseSensitive: false);
+
+/// The chapters in a printed table of contents, given as (label, title):
+/// without the parts that aren't chapters, and without the numbers SYL shows
+/// anyway. A wrong list is worse than none, so a doubtful one comes back empty.
+({List<String> names, bool numbered}) tidyChapters(List<(String, String)> raw) {
+  final all = <String>[], counted = <String>[];
+  var last = 0;
+  for (final (label, title) in raw) {
+    var t = title.replaceAll(RegExp(r'\s+'), ' ').trim();
+    int? n = _number(label.toLowerCase().replaceAll('chapter', '').replaceAll(RegExp(r'[\s.:)]'), ''));
+    final m = _front.firstMatch(t);
+    if (m != null) {
+      final own = _number(m[2] ?? m[3] ?? m[4] ?? '');
+      if (own != null) {
+        n ??= own;
+        t = t.substring(m.end).trim();
+      }
+    }
+    if (n == null && (t.isEmpty || _notChapter.hasMatch(t))) continue;
     if (t.length > 3 && t == t.toUpperCase()) {
       t = t.toLowerCase().split(' ').map((w) => w.isEmpty ? w : w[0].toUpperCase() + w.substring(1)).join(' ');
     }
-    // "Chapter 7" with nothing after it still counts as one.
-    out.add(RegExp(r'^chapter( \w+)?$', caseSensitive: false).hasMatch(t) ? '' : t);
+    all.add(t);
+    // Counting may start over in the second part of a book.
+    if (n != null && (n == last + 1 || n == 1)) {
+      counted.add(t);
+      last = n;
+    }
   }
-  return out;
+  if (counted.length >= 5 && counted.length >= all.length * .6) return (names: counted, numbered: true);
+  // A few names with no numbers are the parts of a book, not its chapters.
+  return (names: all.length < 10 || all.any((t) => t.isEmpty) ? const [] : all, numbered: false);
 }

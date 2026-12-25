@@ -316,6 +316,7 @@ class MapPainter extends CustomPainter {
     this.held,
     this.heldAt = Offset.zero,
     this.textScale = 1,
+    this.everyone = false,
   }) : super(repaint: Listenable.merge([fade, pop, walk]));
 
   final Cast cast;
@@ -329,6 +330,9 @@ class MapPainter extends CustomPainter {
   final String? held;
   final Offset heldAt;
   final double textScale;
+
+  /// Leave nobody out, however far away: a poster can't be zoomed.
+  final bool everyone;
 
   Offset _pos(Person p) {
     if (p.id == held) return heldAt;
@@ -351,7 +355,7 @@ class MapPainter extends CustomPainter {
     final f = focus == null ? 0.0 : (fade?.value ?? 1);
     c.drawRect(Offset.zero & size, Paint()..color = paper.ground);
     final pos = {for (final p in cast.people) p.id: _pos(p)};
-    final plan = MapPlan(cast, pos, max(detailAt(cast, zoom), f));
+    final plan = MapPlan(cast, pos, everyone ? 1 : max(detailAt(cast, zoom), f));
     final who = {for (final p in cast.people) p.id: p};
     final near = {
       ?focus,

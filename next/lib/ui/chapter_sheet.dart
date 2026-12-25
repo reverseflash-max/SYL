@@ -28,6 +28,8 @@ class _ChapterSheetState extends State<ChapterSheet> {
     final last = b.chapters;
 
     void go(int c) {
+      // Counts differ between editions. The book in your hands is right.
+      if (last != null && c > last) store.updateBook(b, (b) => b.chapters = c);
       store.setChapter(b, c);
       Navigator.pop(context, ChapterChoice.moved);
     }
@@ -60,12 +62,12 @@ class _ChapterSheetState extends State<ChapterSheet> {
           const SizedBox(height: 4),
           Row(children: [
             Expanded(
-              child: Text(at == 0 ? 'Chapter 1 is next' : 'Chapter $at${last != null ? ' of $last' : ''}',
+              child: Text(at == 0 ? 'Chapter 1 is next' : 'Chapter $at${last != null ? ' of ${at > last ? at : last}' : ''}',
                   style: sign(35, color: p.ink)),
             ),
             Slab('', icon: Icons.remove_sharp, semantics: 'One chapter back', onTap: at <= 0 ? null : () => setState(() => _to = at - 1)),
             const SizedBox(width: 6),
-            Slab('', icon: Icons.add_sharp, semantics: 'One chapter on', onTap: last != null && at >= last ? null : () => setState(() => _to = at + 1)),
+            Slab('', icon: Icons.add_sharp, semantics: 'One chapter on', onTap: b.hasText && last != null && at >= last ? null : () => setState(() => _to = at + 1)),
           ]),
           if (last != null && last > 1)
             SliderTheme(
