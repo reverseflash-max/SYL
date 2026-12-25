@@ -56,13 +56,21 @@ class Lookup {
     final j = await _get(Uri.https('openlibrary.org', '/search.json', {
       'q': words.trim(),
       'limit': '12',
-      'fields': 'key,title,author_name,first_publish_year,cover_i',
+      'lang': 'en',
+      'fields': 'key,title,author_name,first_publish_year,cover_i,editions,editions.title',
     }));
     final out = <FoundBook>[];
     final seen = <String>{};
     for (final d in _maps(j['docs'])) {
-      final key = d['key'], title = d['title'];
+      final key = d['key'];
+      var title = d['title'];
       if (key is! String || title is! String) continue;
+      // Books are filed under their first title. Someone looking for The
+      // Alchemist shouldn't be handed O Alquimista.
+      final typed = words.toLowerCase().split(RegExp(r'\W+')).where((w) => w.length > 2 && w != 'the').toSet();
+      bool says(String t) => t.toLowerCase().split(RegExp(r'\W+')).any(typed.contains);
+      final edition = _maps((d['editions'] as Map?)?['docs']).firstOrNull?['title'];
+      if (edition is String && !says(title) && says(edition)) title = edition;
       final by = d['author_name'];
       final author = by is List && by.isNotEmpty ? '${by.first}' : '';
       // The same book is often listed several times over.
@@ -171,7 +179,7 @@ class Lookup {
 final _notChapter = RegExp(
   r'^(contents|table of contents|title page|cover|copyright|dedication|epigraph|acknowledge?ments?|maps?|index|'
   r'glossary|appendix.*|appendices|notes?( (on|to) .*)?|about the author|also by.*|foreword.*|preface.*|introduction.*|'
-  r'afterword.*|prologue.*|epilogue.*|bibliography|'
+  r'afterword.*|prologue.*|prelude.*|interlude.*|epilogue.*|bibliography|'
   r'(book|part|volume) (the )?(\d+|[ivxlc]+|one|two|three|four|five|six|seven|eight|nine|ten|first|second|third|fourth|fifth)\b.*)$',
   caseSensitive: false,
 );
