@@ -11,6 +11,7 @@ import 'package:share_plus/share_plus.dart';
 import '../core/ai.dart';
 import '../core/model.dart';
 import '../core/store.dart';
+import 'faces_page.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -151,7 +152,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     if (_test != null) Expanded(child: Label(_test!)),
                   ]),
                 ],
+                head('How faces are drawn'),
+                say('From the words you write about someone. Try some on a face.'),
+                Slab('Drawing with words', onTap: () => openPage<void>(context, 5, const FacesPage())),
+                head('Looking books up'),
+                say('When you type a title, it is sent to Open Library to find the author, the cover and the chapters, and to Wikidata for the series. Nothing about your maps is sent. SYL never fetches a plot or a list of characters, so it can’t spoil anything.'),
                 head('Good to know'),
+                say('On a big map, move away to see only the groups. Tap one, or come closer, to see everyone in it.'),
                 say('Hold a face to drag it somewhere else. It stays where you put it.'),
                 say('In another reading app, select a name or a passage, choose Share, and pick SYL 2 to send it here.'),
               ]),

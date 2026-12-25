@@ -46,12 +46,15 @@ class Book {
     this.hasText = false,
     this.textAsset,
     this.sample = false,
+    this.coverId,
+    List<String>? chapterNames,
     this.rating,
     this.finishedAt,
     this.lastOpenedAt,
     DateTime? addedAt,
     DateTime? editedAt,
-  })  : addedAt = addedAt ?? DateTime.now(),
+  })  : chapterNames = chapterNames ?? [],
+        addedAt = addedAt ?? DateTime.now(),
         editedAt = editedAt ?? addedAt ?? DateTime.now();
 
   final String id;
@@ -78,6 +81,13 @@ class Book {
   /// A bundled text (the Pride and Prejudice sample).
   String? textAsset;
   bool sample;
+
+  /// The cover's number at Open Library. The picture itself is a file beside
+  /// the library.
+  int? coverId;
+
+  /// What the chapters are called, if known. An empty name has only a number.
+  List<String> chapterNames;
   int? rating;
   DateTime? finishedAt;
   DateTime? lastOpenedAt;
@@ -91,6 +101,9 @@ class Book {
   }
 
   bool get isFinished => status == BookStatus.finished;
+
+  /// What a chapter is called, but only once you've got to it.
+  String chapterName(int n) => n <= chapter + 1 && n >= 1 && n <= chapterNames.length ? chapterNames[n - 1] : '';
 
   /// The chapter new things are pinned to.
   int get now => chapter < 1 ? 1 : chapter;
@@ -108,6 +121,8 @@ class Book {
         'has_text': hasText,
         'text_asset': textAsset,
         'sample': sample,
+        'cover_id': coverId,
+        'chapter_names': chapterNames,
         'rating': rating,
         'finished_at': finishedAt?.toIso8601String(),
         'last_opened_at': lastOpenedAt?.toIso8601String(),
@@ -129,6 +144,8 @@ class Book {
         hasText: j['has_text'] == true,
         textAsset: j['text_asset'] as String?,
         sample: j['sample'] == true,
+        coverId: _int(j['cover_id']),
+        chapterNames: [for (final c in (j['chapter_names'] as List?) ?? const []) '$c'],
         rating: _int(j['rating']),
         finishedAt: _date(j['finished_at']),
         lastOpenedAt: _date(j['last_opened_at']),
@@ -364,8 +381,8 @@ class Note {
       );
 }
 
-/// Written each time you move on a chapter. The reading plant grows from
-/// these, so there is nothing to log.
+/// Written each time you move on a chapter. The year in
+/// reading is counted from these, so there is nothing to log.
 class ReadEvent {
   ReadEvent({required this.bookId, required this.from, required this.to, DateTime? at})
       : at = at ?? DateTime.now();

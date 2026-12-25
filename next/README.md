@@ -6,6 +6,12 @@ Open a book and you're looking at its people: who they are, where they belong
 and what's between them. You add someone by typing a name. You never have to
 type up what you've read.
 
+## Adding a book
+
+Type its name and tap it. The author, cover and chapters come from Open Library,
+the series from Wikidata. Descriptions and character lists are never fetched:
+they don't know how far you've read. Without a connection the name is enough.
+
 ## How people get on the map
 
 | You do | SYL does |
@@ -16,6 +22,8 @@ type up what you've read.
 | Photograph a page | Reads it on the phone and lists the names on it |
 | Add the EPUB | Each time you finish a chapter, shows who was new in it. Never looks past it |
 | Share a passage from another app | Finds the names in it |
+
+`ui/faces_page.dart` shows which words draw what, on a live face.
 
 All of that runs on the phone, without AI or a connection.
 
@@ -31,6 +39,7 @@ lib/core/   no Flutter widgets in here
   patchwork.dart    lays a whole cast out: one patch per group, never overlapping
   layout.dart       finds a newcomer the nearest free spot; nobody else moves
   cast.dart         the map now, or as it stood after an earlier chapter
+  lookup.dart       finds a book by its name: author, cover, series, chapters
   store.dart        the only code that changes or saves data
   migrate.dart      turns notes from the first SYL 2 into people and ties
   year.dart         everyone you met in a year
@@ -45,6 +54,9 @@ tools/draw_art.dart    draws the icons and store graphics with the app's own cod
 
 - **You wrote it, so it can't spoil you.** Nothing you added is ever hidden.
   "Look back" replays the map chapter by chapter when you want to.
+- **A crowd is shown as groups first.** From far away a big map shows each group
+  with its leading faces (`ui/map_plan.dart`). Come closer and everyone steps
+  out to their own place.
 - **People stay where they are.** Someone new takes the nearest free spot.
   Anyone you drag stays put. "Tidy the map" is the only thing that rearranges
   everyone, and it can be undone.

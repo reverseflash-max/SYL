@@ -7,32 +7,13 @@ import 'dart:ui' as ui;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:syl_next/core/cast.dart';
-import 'package:syl_next/core/looks.dart';
 import 'package:syl_next/core/model.dart';
 import 'package:syl_next/core/sample.dart';
 import 'package:syl_next/ui/face.dart';
+import 'package:syl_next/ui/pop_up.dart';
 import 'package:syl_next/ui/theme.dart';
 
 import '../test/fonts.dart';
-
-const _ground = Color(0xFFF3B73E);
-
-/// Three people from a book. [unit] is the width of the whole group.
-void _trio(Canvas c, Offset middle, double unit) {
-  Look look(String name, String words, int cloth, [int? skin]) =>
-      buildLook(name, Kind.person, words, {'clothes': cloth, 'skin': ?skin});
-  void put(Look l, double x, double y, double k) {
-    c.save();
-    c.translate(middle.dx + x * unit, middle.dy + y * unit);
-    c.scale(unit / 100 * k);
-    c.drawPicture(lookPicture(l, Kind.person));
-    c.restore();
-  }
-
-  put(look('Gandalf', 'old wizard, long grey beard', 0, 0), -.25, -.07, .58);
-  put(look('Alice', 'long black hair', 4, 3), .25, -.03, .56);
-  put(look('Vin', 'thief, red hair', 1, 1), 0, .12, .68);
-}
 
 Future<void> _save(String path, int w, int h, void Function(Canvas) draw) async {
   final rec = ui.PictureRecorder();
@@ -47,10 +28,13 @@ void main() {
     await t.runAsync(() async {
       await loadAppFonts();
       Future<void> square(String path, int px, double share, {bool ground = true}) => _save(path, px, px, (c) {
-            if (ground) c.drawColor(_ground, BlendMode.src);
-            _trio(c, Offset(px / 2, px / 2), px * share);
+            if (ground) c.drawColor(popUpGround, BlendMode.src);
+            paintPopUp(c, Offset(px / 2, px / 2), px * share);
           });
       const res = 'android/app/src/main/res';
+      // The opening screen: 288 dp, with everything inside the 192 dp circle
+      // Android 12 and later cut it to. ui/open_book.dart draws the same size.
+      await _save('$res/drawable-xxhdpi/splash.png', 864, 864, (c) => paintPopUp(c, const Offset(432, 432), 140.16 * 3));
       for (final (d, k) in const [('mdpi', 1.0), ('hdpi', 1.5), ('xhdpi', 2.0), ('xxhdpi', 3.0), ('xxxhdpi', 4.0)]) {
         await square('$res/mipmap-$d/ic_launcher.png', (48 * k).round(), .92);
         // Launchers crop this to a circle, a squircle or whatever they like.

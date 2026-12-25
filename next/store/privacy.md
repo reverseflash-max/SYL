@@ -1,6 +1,6 @@
 # SYL privacy policy
 
-_Last updated: 24 December 2026_
+_Last updated: 25 December 2026_
 
 SYL is a map of the people in the books you read. What you put in it stays on your phone.
 
@@ -24,6 +24,7 @@ Uninstalling SYL deletes its data from the phone. Backups you made stay wherever
 
 ## When SYL uses the internet
 
+- **Looking up a book.** When you type a title while adding a book, that title is sent to [Open Library](https://openlibrary.org) to find the author, the cover and the chapters, and the book you pick is looked up on [Wikidata](https://www.wikidata.org) for its series. As with any website, they can see your IP address. Your maps, people and notes are never part of it. Adding a book works without a connection too.
 - **AI, only if you switch it on.** It is off by default. If you turn it on and enter a server address, SYL sends that server your question and what is on that book's map. You choose the server (for example LM Studio on your own computer, or a cloud service with your own key), and its privacy policy applies. Your key is stored only on your phone and is never put in a backup.
 - **Google's text recognition.** Reading a photographed page uses Google's ML Kit, which works on the phone. Google says ML Kit may send it performance and usage figures about the feature, but not your photos or the text in them. See [Google's ML Kit terms](https://developers.google.com/ml-kit/terms).
 

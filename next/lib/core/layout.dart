@@ -89,7 +89,7 @@ void settle(List<Spot> spots, List<Pull> pulls) {
         // A phone is tall: grow down rather than sideways.
         cost += max(0.0, (px - mid).abs() - max(190.0, (all.r - all.l) / 2 - 60)) * 2.2;
         if (cost >= best) continue;
-        bool hit(Spot o) => (o.x - px).abs() < 122 && (o.y - py).abs() < 150;
+        bool hit(Spot o) => (o.x - px).abs() < 146 && (o.y - py).abs() < 176;
         bool inside(({double l, double t, double r, double b}) q) =>
             px + 62 > q.l && px - 62 < q.r && py + 88 > q.t && py - 66 < q.b;
         if (here.any(hit) || others.any(inside)) continue;

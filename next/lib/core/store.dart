@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import 'book_text.dart';
 import 'cast.dart';
 import 'layout.dart';
+import 'lookup.dart';
 import 'patchwork.dart';
 import 'migrate.dart';
 import 'model.dart';
@@ -34,7 +35,11 @@ class Newcomer {
 }
 
 class Store extends ChangeNotifier {
-  Store({Library? library, this.persist = true}) : lib = library ?? Library();
+  Store({Library? library, this.persist = true, Lookup? lookup})
+      : lib = library ?? Library(),
+        lookup = lookup ?? Lookup();
+
+  final Lookup lookup;
 
   Library lib;
   final bool persist;
@@ -204,6 +209,9 @@ class Store extends ChangeNotifier {
     int chapter = 0,
     int? hue,
     BookIndex? text,
+    int? coverId,
+    Uint8List? cover,
+    List<String>? chapterNames,
   }) {
     final b = Book(
       id: newId('b'),
@@ -213,13 +221,66 @@ class Store extends ChangeNotifier {
       series: (series?.trim().isEmpty ?? true) ? null : series!.trim(),
       seriesIndex: seriesIndex,
       hue: hue ?? freeHue,
+      chapterNames: chapterNames,
       lastOpenedAt: DateTime.now(),
     );
     lib.books.add(b);
     if (text != null) _attach(b, text);
+    if (cover != null) setCover(b, coverId, cover);
     if (chapter > 0) setChapter(b, chapter, log: false);
     _changed();
     return b;
+  }
+
+  // ------------------------------------------------------------- covers
+
+  final Map<String, Uint8List> _covers = {};
+  final Set<String> _askedFor = {};
+
+  File? _coverFile(Book b) => _dir == null ? null : File('${_dir!.path}/cover_${b.id}');
+
+  /// The book's cover, once it's here. A backup carries only its number, so
+  /// after restoring one the picture is fetched again.
+  Uint8List? cover(Book b) {
+    if (b.coverId == null) return null;
+    final c = _covers[b.id];
+    if (c == null && _askedFor.add(b.id)) unawaited(_loadCover(b));
+    return c;
+  }
+
+  Future<void> _loadCover(Book b) async {
+    final id = b.coverId;
+    if (id == null) return;
+    Uint8List? got;
+    final f = _coverFile(b);
+    try {
+      if (f != null && await f.exists()) got = await f.readAsBytes();
+    } catch (_) {}
+    if (got == null) {
+      got = await lookup.cover(id);
+      if (got == null) return;
+      try {
+        await f?.writeAsBytes(got, flush: true);
+      } catch (_) {}
+    }
+    if (b.coverId != id) return;
+    _covers[b.id] = got;
+    notifyListeners();
+  }
+
+  void setCover(Book b, int? id, Uint8List? bytes) {
+    b
+      ..coverId = id
+      ..editedAt = DateTime.now();
+    if (bytes != null) {
+      _covers[b.id] = bytes;
+      _askedFor.add(b.id);
+      final f = _coverFile(b);
+      if (f != null) {
+        _saving = _saving.then((_) => f.writeAsBytes(bytes, flush: true)).then((_) {}).catchError((Object _) {});
+      }
+    }
+    _changed();
   }
 
   void updateBook(Book b, void Function(Book) edit) {
@@ -258,12 +319,15 @@ class Store extends ChangeNotifier {
     lib.events.removeWhere((e) => e.bookId == b.id && b.sample);
     out.forEach(gone);
     _index.remove(b.id);
+    _covers.remove(b.id);
+    _askedFor.remove(b.id);
     if (_dir != null) {
-      final f = File('${_dir!.path}/names_${b.id}.json');
       unawaited(() async {
-        try {
-          if (await f.exists()) await f.delete();
-        } catch (_) {}
+        for (final f in [File('${_dir!.path}/names_${b.id}.json'), _coverFile(b)!]) {
+          try {
+            if (await f.exists()) await f.delete();
+          } catch (_) {}
+        }
       }());
     }
   }

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'core/model.dart';
 import 'core/store.dart';
 import 'ui/book_screen.dart';
+import 'ui/open_book.dart';
 import 'ui/shelf_screen.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
@@ -85,7 +86,7 @@ class _SylAppState extends State<SylApp> {
                 child: OnPaper(hue: shelfHue, child: child!),
               );
             },
-            home: const ShelfScreen(),
+            home: const Opening(child: ShelfScreen()),
           ),
         ),
       );

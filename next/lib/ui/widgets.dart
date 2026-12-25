@@ -27,11 +27,13 @@ class Slab extends StatelessWidget {
     this.height = 54,
     this.expand = false,
     this.semantics,
+    this.shape,
   });
 
   final String label;
   final VoidCallback? onTap;
   final IconData? icon;
+  final OutlinedBorder? shape;
 
   /// The one thing to do here.
   final bool strong;
@@ -70,7 +72,7 @@ class Slab extends StatelessWidget {
         excludeSemantics: semantics != null,
         child: Material(
           color: bg,
-          shape: Cut(label.length * 13 + 5),
+          shape: shape ?? Cut(label.length * 13 + 5),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,

@@ -1,0 +1,150 @@
+{
+ "app": "syl",
+ "schema": 3,
+ "saved_at": "2026-12-25T00:29:57.556227",
+ "settings": {
+  "dark": "auto",
+  "samples_added": true,
+  "ai_enabled": false,
+  "ai_url": "",
+  "ai_model": ""
+ },
+ "books": [
+  {
+   "id": "b_hpe6nlv5od5bbh1d",
+   "title": "Mistborn",
+   "author": "Brandon Sanderson",
+   "chapters": null,
+   "series": null,
+   "series_index": 1,
+   "status": "reading",
+   "chapter": 5,
+   "hue": 0,
+   "has_text": false,
+   "text_asset": null,
+   "sample": false,
+   "rating": null,
+   "finished_at": null,
+   "last_opened_at": "2026-12-25T00:29:57.489960",
+   "added_at": "2026-12-25T00:29:57.490304",
+   "edited_at": "2026-12-25T00:29:57.490921"
+  },
+  {
+   "id": "b_hpe6nlwkze7yyv2x",
+   "title": "Dune",
+   "author": "",
+   "chapters": null,
+   "series": null,
+   "series_index": 1,
+   "status": "finished",
+   "chapter": 0,
+   "hue": 1,
+   "has_text": false,
+   "text_asset": null,
+   "sample": false,
+   "rating": 5,
+   "finished_at": "2026-12-25T00:29:57.555471",
+   "last_opened_at": "2026-12-25T00:29:57.555332",
+   "added_at": "2026-12-25T00:29:57.555335",
+   "edited_at": "2026-12-25T00:29:57.555493"
+  }
+ ],
+ "people": [
+  {
+   "id": "p_hpe6nlv7wq3gh42z",
+   "world": "book:b_hpe6nlv5od5bbh1d",
+   "name": "Vin",
+   "kind": "person",
+   "aliases": [],
+   "about": "thief, red hair",
+   "group": "",
+   "book_id": "b_hpe6nlv5od5bbh1d",
+   "chapter": 5,
+   "died_book": null,
+   "died_chapter": null,
+   "look": {
+    "skin": 2
+   },
+   "x": 0.0,
+   "y": 0.0,
+   "pinned": false,
+   "met_at": "2026-12-25T00:29:57.493412",
+   "edited_at": "2026-12-25T00:29:57.553187"
+  },
+  {
+   "id": "p_hpe6nlv9jjfjz98",
+   "world": "book:b_hpe6nlv5od5bbh1d",
+   "name": "Kelsier",
+   "kind": "person",
+   "aliases": [],
+   "about": "",
+   "group": "The crew",
+   "book_id": "b_hpe6nlv5od5bbh1d",
+   "chapter": 5,
+   "died_book": null,
+   "died_chapter": null,
+   "look": {},
+   "x": 40.0,
+   "y": 50.0,
+   "pinned": true,
+   "met_at": "2026-12-25T00:29:57.493559",
+   "edited_at": "2026-12-25T00:29:57.509050"
+  },
+  {
+   "id": "p_hpe6nlv9kuf4t9pm",
+   "world": "book:b_hpe6nlv5od5bbh1d",
+   "name": "Dockson",
+   "kind": "person",
+   "aliases": [],
+   "about": "",
+   "group": "The crew",
+   "book_id": "b_hpe6nlv5od5bbh1d",
+   "chapter": 5,
+   "died_book": null,
+   "died_chapter": null,
+   "look": {},
+   "x": 62.29682754205028,
+   "y": 180.0,
+   "pinned": false,
+   "met_at": "2026-12-25T00:29:57.493578",
+   "edited_at": "2026-12-25T00:29:57.493579"
+  }
+ ],
+ "ties": [
+  {
+   "id": "t_hpe6nlva8c387e58",
+   "a": "p_hpe6nlv7wq3gh42z",
+   "b": "p_hpe6nlv9jjfjz98",
+   "states": [
+    {
+     "book_id": "b_hpe6nlv5od5bbh1d",
+     "chapter": 2,
+     "type": "enemy",
+     "label": "distrusts"
+    },
+    {
+     "book_id": "b_hpe6nlv5od5bbh1d",
+     "chapter": 5,
+     "type": "serves",
+     "label": "apprentice"
+    }
+   ],
+   "edited_at": "2026-12-25T00:29:57.494938"
+  }
+ ],
+ "notes": [
+  {
+   "id": "n_hpe6nlwk992zs18i",
+   "book_id": "b_hpe6nlv5od5bbh1d",
+   "chapter": 5,
+   "text": "Vin burns pewter",
+   "people": [
+    "p_hpe6nlv7wq3gh42z"
+   ],
+   "created_at": "2026-12-25T00:29:57.554285",
+   "edited_at": "2026-12-25T00:29:57.554285"
+  }
+ ],
+ "events": [],
+ "deleted": {}
+}

@@ -12,12 +12,14 @@ import 'add_person_page.dart';
 import 'ask_sheet.dart';
 import 'book_page.dart';
 import 'chapter_sheet.dart';
+import 'faces_page.dart';
 import 'find_page.dart';
 import 'found_page.dart';
 import 'happened_page.dart';
 import 'map_view.dart';
 import 'person_panel.dart';
 import 'poster.dart';
+import 'story_page.dart';
 import 'theme.dart';
 import 'tie_sheet.dart';
 import 'widgets.dart';
@@ -126,12 +128,22 @@ class _BookScreenState extends State<BookScreen> {
     }
   }
 
-  void _lookBack(Book b) {
+  void _lookBack(Book b, [int? at]) {
     setState(() {
       _focus = null;
-      _asOf = _store.cast(b).lastChapter.clamp(1, 9999);
+      _asOf = at ?? _store.cast(b).lastChapter.clamp(1, 9999);
     });
     _map.currentState?.fit();
+  }
+
+  Future<void> _story(Book b) async {
+    final r = await openPage<Object>(context, b.hue, StoryPage(bookId: b.id));
+    if (!mounted) return;
+    if (r is int) return _lookBack(b, r);
+    if (r is String) {
+      _now();
+      _focusOn(r);
+    }
   }
 
   Future<void> _connect(Book b, Person a, Person c) async {
@@ -168,6 +180,7 @@ class _BookScreenState extends State<BookScreen> {
         if (cast.people.length > 1) ('poster', Icons.ios_share_sharp, 'Share the map as a poster'),
         if (cast.people.length > 2) ('tidy', Icons.auto_fix_high_sharp, 'Tidy the map'),
         if (_store.lib.settings.aiReady) ('ask', Icons.question_answer_sharp, 'Ask about the story'),
+        ('faces', Icons.face_sharp, 'How faces are drawn'),
         ('book', Icons.menu_book_sharp, 'Book details'),
       ]),
     );
@@ -185,6 +198,8 @@ class _BookScreenState extends State<BookScreen> {
         showSlip(context, 'Everyone has a new place.', onUndo: _store.undo);
       case 'ask':
         openSheet<void>(context, AskSheet(bookId: b.id));
+      case 'faces':
+        openPage<void>(context, b.hue, const FacesPage());
       case 'book':
         final gone = await openPage<Object>(context, b.hue, BookPage(bookId: b.id));
         if (gone == true && mounted) Navigator.of(context).pop();
@@ -264,6 +279,11 @@ class _BookScreenState extends State<BookScreen> {
                         },
                       )
                     : PageTop(b.title, actions: [
+                        IconButton(
+                          tooltip: 'The story so far',
+                          icon: Icon(Icons.toc_sharp, color: p.ink, size: 29),
+                          onPressed: () => _story(b),
+                        ),
                         if (cast.people.isNotEmpty)
                           IconButton(
                             tooltip: 'Find someone',
@@ -318,10 +338,10 @@ class _BookScreenState extends State<BookScreen> {
         maxScaleFactor: 1.25,
         child: Narrow(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+            padding: const EdgeInsets.fromLTRB(0, 6, 12, 12),
             child: Row(children: [
             Slab('${tight ? 'Ch.' : 'Chapter'} ${b.now}',
-                semantics: 'You are on chapter ${b.now}. Change', height: 62, size: 20, color: p.field, onTap: () => _chapter(b)),
+                semantics: 'You are on chapter ${b.now}. Change', height: 62, size: 20, color: p.field, shape: const Ribbon(), onTap: () => _chapter(b)),
             const SizedBox(width: 8),
             Expanded(
               child: Slab('Someone new',

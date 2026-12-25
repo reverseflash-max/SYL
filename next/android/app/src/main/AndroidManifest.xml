@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Only for the optional AI server. Nothing else goes online. -->
+    <!-- For looking up a book by its title, and for the optional AI server. -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="SYL 2"

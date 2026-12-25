@@ -33,7 +33,7 @@ void main() {
     await t.pumpWidget(SylApp(store: store));
     await binding.convertFlutterSurfaceToImage();
     await shot(t, '1-shelf');
-    await t.tap(find.text('The Fellowship of the Ring'));
+    await t.tap(find.text('The Fellowship of the Ring').last);
     await shot(t, '2-map');
     await t.tap(_slab('Someone new'));
     await settle(t);

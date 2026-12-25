@@ -3,12 +3,14 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:syl_next/core/lookup.dart';
 import 'package:syl_next/core/model.dart';
 import 'package:syl_next/core/store.dart';
 import 'package:syl_next/main.dart';
 import 'package:syl_next/ui/map_view.dart';
 import 'package:syl_next/ui/widgets.dart';
 
+import '../fake_library.dart';
 import '../fonts.dart';
 
 Finder field(String label) => find.descendant(
@@ -32,7 +34,7 @@ void main() {
     t.platformDispatcher.textScaleFactorTestValue = scale;
     addTearDown(t.view.reset);
     addTearDown(t.platformDispatcher.clearAllTestValues);
-    final s = Store(persist: false);
+    final s = Store(persist: false, lookup: Lookup(client: fakeLibrary()));
     await s.load();
     s.updateSettings((x) => x.dark = dark);
     await t.pumpWidget(SylApp(store: s));
@@ -55,10 +57,19 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(slab('Add a book'));
       await t.pumpAndSettle();
-      await t.enterText(field('Title'), 'Mistborn');
+      // The name is all you type.
+      await t.enterText(field('Title'), 'final empire');
+      await t.pump(const Duration(seconds: 1));
       await t.pumpAndSettle();
+      await t.ensureVisible(find.text('The Final Empire').last);
+      await t.tap(find.text('The Final Empire').last);
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+      await t.pumpAndSettle();
+      expect(find.text('Book 1 of Mistborn'), findsOneWidget);
+      expect(find.text('6 chapters'), findsOneWidget);
       await t.tap(slab('Start the map'));
       await t.pumpAndSettle();
+      expect(s.lib.books.last.author, 'Brandon Sanderson');
       expect(find.text('Who have you met so far?'), findsOneWidget);
       final b = s.lib.books.last;
 
@@ -121,9 +132,9 @@ void main() {
         await t.binding.handlePopRoute();
         await t.pumpAndSettle();
       }
-      await t.scrollUntilVisible(find.text('The Fellowship of the Ring'), -200, scrollable: find.byType(Scrollable).first);
+      await t.scrollUntilVisible(find.text('The Fellowship of the Ring').last, -200, scrollable: find.byType(Scrollable).first);
       await t.pumpAndSettle();
-      await t.tap(find.text('The Fellowship of the Ring'));
+      await t.tap(find.text('The Fellowship of the Ring').last);
       await t.pumpAndSettle();
       await t.tap(find.byTooltip('Find someone'));
       await t.pumpAndSettle();
@@ -154,7 +165,7 @@ void main() {
     await t.pumpAndSettle();
     await t.scrollUntilVisible(find.text('Good to know'), 200, scrollable: find.byType(Scrollable).first);
     await back();
-    await t.tap(find.text('Pride and Prejudice'));
+    await t.tap(find.text('Pride and Prejudice').last);
     await t.pumpAndSettle();
 
     // Finishing a chapter finds who was new in it.
@@ -198,6 +209,56 @@ void main() {
     expect(find.textContaining('After chapter'), findsOneWidget);
     await t.tap(find.text('Back to now'));
     await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('the contents page and the guide to faces', (t) async {
+    final s = await start(t, const Size(320, 600), 1.6, Dark.never);
+    await t.tap(find.text('The Fellowship of the Ring').last);
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('The story so far'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('See the map after chapter 1'));
+    await t.pumpAndSettle();
+    expect(find.text('After chapter 1'), findsOneWidget);
+    await t.tap(find.text('Back to now'));
+    await t.pumpAndSettle();
+
+    // Tap words, watch the face, take the words back to the new person.
+    await t.tap(slab('Someone new'));
+    await t.pumpAndSettle();
+    await t.enterText(field('Name'), 'Halbarad');
+    await t.enterText(field('What do you know so far?'), 'friend of strider, black hair');
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('See which words draw what'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('See which words draw what'));
+    await t.pumpAndSettle();
+    for (final w in ['grey hair', 'stubble']) {
+      await t.scrollUntilVisible(find.text(w), 120, scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first);
+      await t.pumpAndSettle();
+      await t.tap(find.text(w));
+      await t.pumpAndSettle();
+    }
+    await t.tap(slab('Use this face'));
+    await t.pumpAndSettle();
+    expect(find.text('friend of strider, grey hair, stubble'), findsOneWidget);
+    await t.tap(slab('Put Halbarad on the map'));
+    await t.pumpAndSettle();
+    final who = s.lib.people.singleWhere((p) => p.name == 'Halbarad');
+    expect(who.about, 'friend of strider, grey hair, stubble');
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a cover can be found for a book you already have', (t) async {
+    final s = await start(t, const Size(390, 800), 1, Dark.never);
+    final b = s.addBook(title: 'Final Empire', author: 'Me', chapters: 40);
+    final v = s.addPerson(b, 'Vin');
+    await t.pumpAndSettle();
+    await t.runAsync(() async => s.setCover(b, 77, null));
+    await t.pumpAndSettle();
+    expect(s.lib.person(v.id), isNotNull);
+    expect(b.chapters, 40);
     expect(t.takeException(), isNull);
   });
 }

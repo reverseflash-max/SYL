@@ -7,6 +7,7 @@ import '../core/understand.dart';
 import 'add_person_page.dart' show kindName;
 import 'chapter_sheet.dart';
 import 'face.dart';
+import 'faces_page.dart';
 import 'find_page.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -141,6 +142,22 @@ class _EditPersonPageState extends State<EditPersonPage> {
                 ]),
                 const SizedBox(height: 14),
                 Field(controller: _about, label: 'Who they are', hint: 'old wizard, grey beard, knows more than he says', lines: 2),
+                if (_kind == Kind.person)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 10)),
+                      onPressed: () async {
+                        final r = await openPage<FaceWords>(context, b.hue,
+                            FacesPage(name: tidyName(_name.text), words: _about.text, look: _look, forSomeone: true));
+                        if (r == null || !mounted) return;
+                        setState(() => _look = {...r.look});
+                        _about.text = r.words;
+                      },
+                      icon: Icon(Icons.face_sharp, color: p.ink),
+                      label: Text('See which words draw what', style: sign(20, color: p.ink)),
+                    ),
+                  ),
                 const SizedBox(height: 14),
                 Field(controller: _aka, label: 'Other names', hint: 'Strider, Aragorn', caps: TextCapitalization.words),
                 const SizedBox(height: 14),

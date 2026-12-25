@@ -123,7 +123,7 @@ Look buildLook(String name, Kind kind, String words, Map<String, int> picked,
   const hers = [Hair.bob, Hair.long, Hair.bun, Hair.waves, Hair.curls, Hair.fringe, Hair.braids];
   final some = he == she ? everyday : (he ? his : hers);
   var hair = some[from(9, some.length)];
-  if (_has(t, 'short[ -]hair(?:ed)?|cropped|soldier|scruffy boy')) hair = Hair.crop;
+  if (_has(t, 'short[ -]hair(?:ed)?|hair (?:\\w+ )?short|cropped|soldier|scruffy boy')) hair = Hair.crop;
   if (_has(t, 'curly|curls|frizzy')) hair = Hair.curls;
   if (_has(t, 'long[ -](?:\\w+[ -]){0,2}(?:hair|haired|locks)')) hair = Hair.long;
   if (_has(t, 'elf|elves|elven|half-elven|elvish')) hair = Hair.long;

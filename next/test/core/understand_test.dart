@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:syl_next/ui/faces_page.dart';
+import 'package:syl_next/core/looks.dart';
 import 'package:syl_next/core/model.dart';
 import 'package:syl_next/core/understand.dart';
 
@@ -41,5 +43,16 @@ void main() {
     expect(understand('Boromir dies', [_p('Boromir')]).people.single.died, isTrue);
     expect(understand('great chapter, loved it', const []).people, isEmpty);
     expect(understand('', const []).people, isEmpty);
+  });
+
+  test('every word in the guide to faces really changes a face', () {
+    for (final (_, _, row) in faceWords) {
+      for (final w in row) {
+        final changes = ['Vin', 'Kelsier', 'Sazed', 'Breeze'].any((n) =>
+            buildLook(n, Kind.person, w, const {}).key != buildLook(n, Kind.person, '', const {}).key);
+        expect(changes, isTrue, reason: w);
+      }
+    }
+    expect(buildLook('Vin', Kind.person, 'Vin cut her hair short', const {}).hair, Hair.crop);
   });
 }

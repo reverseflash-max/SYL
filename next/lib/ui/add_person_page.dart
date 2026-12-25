@@ -11,6 +11,7 @@ import '../core/store.dart';
 import '../core/understand.dart';
 import '../platform/page_reader.dart';
 import 'face.dart';
+import 'faces_page.dart';
 import 'theme.dart';
 import 'tie_sheet.dart';
 import 'widgets.dart';
@@ -88,6 +89,12 @@ class _AddPersonPageState extends State<AddPersonPage> {
     } finally {
       if (mounted) setState(() => _reading = false);
     }
+  }
+
+  Future<void> _faces() async {
+    final r = await openPage<FaceWords>(context, StoreScope.read(context).lib.book(widget.bookId)!.hue,
+        FacesPage(name: tidyName(_name.text), words: _about.text, forSomeone: true));
+    if (r != null && mounted) _about.text = r.words;
   }
 
   void _save(Store store, Book b) {
@@ -206,7 +213,17 @@ class _AddPersonPageState extends State<AddPersonPage> {
                 else
                   Text('You can skip this. The portrait follows your words, and anyone you name gets connected.',
                       style: text(17, color: p.ink)),
-                const SizedBox(height: 20),
+                if (_kind == Kind.person)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 10)),
+                      onPressed: _faces,
+                      icon: Icon(Icons.face_sharp, color: p.ink),
+                      label: Text('See which words draw what', style: sign(20, color: p.ink)),
+                    ),
+                  ),
+                const SizedBox(height: 14),
                 if (others.isNotEmpty) ...[
                   const Label('Connected to'),
                   const SizedBox(height: 6),

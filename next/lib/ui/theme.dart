@@ -167,6 +167,29 @@ ThemeData paperTheme(Paper p) {
   );
 }
 
+/// The end of a ribbon bookmark: flat where it comes out of the book, a
+/// swallowtail at the other end.
+class Ribbon extends OutlinedBorder {
+  const Ribbon();
+  Path _path(Rect r) => Path()
+    ..moveTo(r.left, r.top + 2)
+    ..lineTo(r.right - 1, r.top)
+    ..lineTo(r.right - 13, r.center.dy)
+    ..lineTo(r.right, r.bottom - 1)
+    ..lineTo(r.left, r.bottom)
+    ..close();
+  @override
+  Path getInnerPath(Rect rect, {TextDirection? textDirection}) => _path(rect);
+  @override
+  Path getOuterPath(Rect rect, {TextDirection? textDirection}) => _path(rect);
+  @override
+  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) {}
+  @override
+  ShapeBorder scale(double t) => this;
+  @override
+  OutlinedBorder copyWith({BorderSide? side}) => this;
+}
+
 /// A rectangle cut by hand: each corner is off by a few pixels. The same seed
 /// always cuts the same shape.
 class Cut extends OutlinedBorder {

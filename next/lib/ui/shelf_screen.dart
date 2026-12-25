@@ -1,12 +1,18 @@
-// The shelf: a stack of books seen from the spine, with their people sitting
-// on top of the ones you're reading.
+// A bookshelf. What you're reading stands face out with its people beside it.
+// Everything else is spines, as wide as the book is long.
+
+import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
 import '../core/model.dart';
+import '../core/store.dart';
+import 'book_cover.dart';
 import 'book_page.dart';
 import 'book_screen.dart';
 import 'face.dart';
+import 'open_book.dart';
+import 'pop_up.dart';
 import 'settings_screen.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -21,17 +27,25 @@ class ShelfScreen extends StatelessWidget {
   Widget build(BuildContext context) => const OnPaper(hue: shelfHue, child: _Shelf());
 }
 
+void _open(BuildContext context, Book b) =>
+    Navigator.of(context).push(openBook<void>(context, b, BookScreen(bookId: b.id)));
+
+String _where(Book b) => switch (b.status) {
+      BookStatus.finished => 'Finished',
+      _ when b.chapter == 0 => 'Not started',
+      _ => 'Chapter ${b.chapter}${b.chapters != null ? ' of ${b.chapters}' : ''}',
+    };
+
 class _Shelf extends StatelessWidget {
   const _Shelf();
-
-  void _open(BuildContext context, String id) =>
-      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => BookScreen(bookId: id)));
 
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final p = Paper.of(context);
     final books = store.shelf;
+    final reading = [for (final b in books) if (b.status == BookStatus.reading) b];
+    final rest = [for (final b in books) if (b.status != BookStatus.reading) b];
     Widget warn(String s) => Container(
           margin: const EdgeInsets.fromLTRB(14, 0, 14, 12),
           padding: const EdgeInsets.all(14),
@@ -69,26 +83,28 @@ class _Shelf extends StatelessWidget {
               if (store.saveError != null) warn("SYL couldn't save your last change. Is the phone's storage full?"),
               if (store.recoveredFrom != null)
                 warn("Your library file couldn't be read, so SYL started a new one. The old file is kept."),
-              for (var i = 0; i < books.length; i++)
-                _Spine(book: books[i], index: i, onTap: () => _open(context, books[i].id)),
+              for (final b in reading) _Reading(b),
+              if (rest.isNotEmpty) _Spines(rest),
               if (books.isEmpty)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(22, 60, 22, 20),
-                  child: Text('What are you reading?', style: sign(44, color: p.ink)),
+                  padding: const EdgeInsets.fromLTRB(22, 30, 22, 20),
+                  child: Column(children: [
+                    const PopUp(width: 220),
+                    const SizedBox(height: 14),
+                    Text('What are you reading?', textAlign: TextAlign.center, style: sign(44, color: p.ink)),
+                  ]),
                 ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 16, 14, 0),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Slab('Add a book', icon: Icons.add_sharp, strong: true, size: 25, height: 64, onTap: () async {
                     final id = await openPage<Object>(context, store.freeHue, const BookPage());
-                    if (id is String && context.mounted) _open(context, id);
+                    if (id is! String || !context.mounted) return;
+                    if (store.lib.book(id) case final b?) _open(context, b);
                   }),
                   if (store.hasSamples) ...[
                     const SizedBox(height: 8),
-                    Slab('Clear away the sample books', size: 19, onTap: () {
-                      store.removeSamples();
-                      showSlip(context, 'Samples cleared away.', onUndo: store.addSamples);
-                    }),
+                    Slab('Clear away the sample books', size: 19, onTap: () => _clear(context, store)),
                   ],
                 ]),
               ),
@@ -98,71 +114,175 @@ class _Shelf extends StatelessWidget {
       ),
     );
   }
+
+  void _clear(BuildContext context, Store store) {
+    store.removeSamples();
+    showSlip(context, 'Samples cleared away.', onUndo: store.addSamples);
+  }
 }
 
-class _Spine extends StatelessWidget {
-  const _Spine({required this.book, required this.index, required this.onTap});
+/// The board the books stand on.
+class _Board extends StatelessWidget {
+  const _Board();
+  @override
+  Widget build(BuildContext context) {
+    final p = Paper.of(context);
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      Container(height: 11, color: p.dark ? p.field : p.soft),
+      Container(height: 5, color: p.land),
+      const SizedBox(height: 20),
+    ]);
+  }
+}
+
+class _Reading extends StatelessWidget {
+  const _Reading(this.book);
   final Book book;
-  final int index;
-  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final p = Paper.of(context);
     final cast = StoreScope.of(context).cast(book);
-    final p = Paper(book.hue, dark: Paper.of(context).dark);
-    final reading = book.status == BookStatus.reading;
-    final cast0 = [for (final x in cast.find('')) if (x.kind == Kind.person) x];
-    final where = switch (book.status) {
-      BookStatus.finished => 'Finished',
-      _ when book.chapter == 0 => 'Not started',
-      _ => 'Chapter ${book.chapter}${book.chapters != null ? ' of ${book.chapters}' : ''}',
-    };
-    final line = [where, if (cast0.isNotEmpty) peopleCount(cast0.length), if (book.sample) 'sample'].join(', ');
-    // Books in a stack never line up perfectly.
-    final (l, r) = const [(0.0, 12.0), (10.0, 4.0), (4.0, 16.0), (14.0, 0.0), (2.0, 8.0)][index % 5];
-    const size = 74.0, step = size * .66;
+    final people = [for (final x in cast.find('')) if (x.kind == Kind.person) x];
+    // Whoever leads the story is on the drawn cover already.
+    final beside = StoreScope.of(context).cover(book) == null ? people.skip(1).toList() : people;
+    final line = [_where(book), if (book.sample) 'sample'].join(', ');
+    return Semantics(
+      button: true,
+      label: '${book.title}. $line. ${peopleCount(people.length)}',
+      excludeSemantics: true,
+      onTap: () => _open(context, book),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        InkWell(
+          onTap: () => _open(context, book),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 0, 10, 0),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              BookCover(book, width: 112),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  Text(book.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: sign(26, color: p.ink)),
+                  const SizedBox(height: 2),
+                  Text(line, style: text(17, weight: FontWeight.w700, color: p.ink)),
+                  Text(people.isEmpty ? 'Nobody met yet' : peopleCount(people.length), style: text(17, color: p.ink)),
+                  const SizedBox(height: 6),
+                  LayoutBuilder(builder: (context, box) {
+                    const size = 68.0, step = 47.0;
+                    final n = min(beside.length, max(1, ((box.maxWidth - size) / step).floor() + 1));
+                    return SizedBox(
+                      height: beside.isEmpty ? 0 : size,
+                      child: Stack(clipBehavior: Clip.none, children: [
+                        for (var i = n - 1; i >= 0; i--)
+                          Positioned(left: i * step, bottom: 0, child: Face(cast.look(beside[i]), size: size)),
+                      ]),
+                    );
+                  }),
+                ]),
+              ),
+            ]),
+          ),
+        ),
+        const _Board(),
+      ]),
+    );
+  }
+}
 
+class _Spines extends StatelessWidget {
+  const _Spines(this.books);
+  final List<Book> books;
+
+  double _wide(Book b) => (30 + (b.chapters ?? 20) * .62).clamp(b.title.length > 15 ? 46 : 38, 66);
+  double _tall(Book b) => 158 + b.title.length * 37 % 34;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        // As many boards as it takes.
+        final rows = <List<Book>>[[]];
+        var x = 0.0;
+        for (final b in books) {
+          final w = _wide(b) + 3;
+          if (x + w > box.maxWidth - 34 && rows.last.isNotEmpty) {
+            rows.add([]);
+            x = 0;
+          }
+          rows.last.add(b);
+          x += w;
+        }
+        return Column(children: [
+          for (final r in rows) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                for (final b in r) _Spine(b, width: _wide(b), height: _tall(b).toDouble()),
+              ]),
+            ),
+            const _Board(),
+          ],
+        ]);
+      });
+}
+
+class _Spine extends StatelessWidget {
+  const _Spine(this.book, {required this.width, required this.height});
+  final Book book;
+  final double width, height;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Paper(book.hue, dark: Paper.of(context).dark);
+    final line = [
+      _where(book),
+      if (book.rating != null) '${book.rating} out of 5',
+      if (book.sample) 'sample',
+    ].join(', ');
     return Semantics(
       button: true,
       label: '${book.title}. $line',
       excludeSemantics: true,
-      onTap: onTap,
+      onTap: () => _open(context, book),
       child: Padding(
-        padding: EdgeInsets.only(left: l, right: r, bottom: 3),
-        child: LayoutBuilder(builder: (context, box) {
-          final n = reading ? cast0.length.clamp(0, ((box.maxWidth - 60) / step).floor()) : 0;
-          return Stack(children: [
-            for (var i = 0; i < n; i++)
-              Positioned(left: 12 + i * step, top: 0, child: Face(cast.look(cast0[i]), size: size)),
-            Padding(
-              padding: EdgeInsets.only(top: n > 0 ? size - 8 : 0),
-              child: Material(
-                // The shelf itself is slate, so a slate book is a shade off it.
-                color: book.hue % 6 == shelfHue ? p.land : p.ground,
-                shape: Cut(book.title.length + index, reading ? 6 : 4),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: onTap,
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(18, reading ? 18 : 11, 16, reading ? 18 : 11),
-                    child: Row(children: [
-                      Expanded(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(book.title,
-                              maxLines: 2, overflow: TextOverflow.ellipsis, style: sign(reading ? 31 : 23, color: p.ink)),
-                          const SizedBox(height: 3),
-                          Text(line, style: text(17.5, weight: FontWeight.w700, color: p.ink)),
-                        ]),
+        padding: const EdgeInsets.only(right: 3),
+        child: Tooltip(
+          message: book.title,
+          excludeFromSemantics: true,
+          child: Material(
+            // The room is slate, so a slate book is a shade off it.
+            color: p.dark ? p.field : (book.hue % 6 == shelfHue ? p.land : p.ground),
+            shape: Cut(book.title.length, 3),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => _open(context, book),
+              child: SizedBox(
+                width: width,
+                height: height,
+                child: Column(children: [
+                  const SizedBox(height: 9),
+                  Container(height: 4, color: p.ink.withValues(alpha: .55)),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: RotatedBox(
+                        quarterTurns: 1,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(book.title,
+                              maxLines: book.title.length > 15 ? 2 : 1,
+                              overflow: TextOverflow.ellipsis,
+                              textScaler: TextScaler.noScaling,
+                              style: sign(book.title.length > 15 ? 18 : 21, color: p.ink, height: .98)),
+                        ),
                       ),
-                      if (book.isFinished && book.rating != null)
-                        Text('${book.rating}/5', style: sign(24, color: p.ink)),
-                    ]),
+                    ),
                   ),
-                ),
+                  Container(height: 4, color: p.ink.withValues(alpha: .55)),
+                  const SizedBox(height: 9),
+                ]),
               ),
             ),
-          ]);
-        }),
+          ),
+        ),
       ),
     );
   }

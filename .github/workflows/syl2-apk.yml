@@ -40,6 +40,14 @@ jobs:
       - run: flutter analyze
       - run: flutter test
 
+      # Their answers can change without us changing anything, so this tells
+      # and doesn't block.
+      - name: Open Library and Wikidata still answer the way SYL reads them
+        continue-on-error: true
+        run: |
+          flutter test tools/live_lookup.dart > lookup.txt 2>&1 || echo "::warning::Looking books up had trouble"
+          grep -E "LOOKUP|Error|Exception" lookup.txt | head -9 | sed 's/^/::notice::/'
+
       - name: Converter for old SYL data still works
         run: python3 tools/import_syl1.py test/fixtures/syl1_data /tmp/syl-import.json
 
