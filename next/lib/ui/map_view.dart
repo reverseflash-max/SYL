@@ -80,6 +80,19 @@ class MapViewState extends State<MapView> with TickerProviderStateMixin {
     _at = _places();
     _lit = widget.focus;
     if (_lit != null) _fade.value = 1;
+    // Cut the faces out a few at a time, so the first zoom in doesn't have to
+    // make sixty of them in one frame.
+    final cast = widget.cast;
+    void warm(int from) {
+      if (!mounted || from >= cast.people.length) return;
+      for (final p in cast.people.skip(from).take(4)) {
+        lookPicture(cast.look(p), p.kind);
+      }
+      SchedulerBinding.instance.addPostFrameCallback((_) => warm(from + 4));
+      SchedulerBinding.instance.scheduleFrame();
+    }
+
+    if (cast.people.length > 12) SchedulerBinding.instance.addPostFrameCallback((_) => warm(0));
   }
 
   @override
@@ -377,17 +390,22 @@ class MapPainter extends CustomPainter {
   /// The last drawing of everything but the names. Panning moves it, and a
   /// pinch only draws it again when the zoom has changed enough to notice, so
   /// a hundred people move as easily as five.
-  static (Cast, Color, double, String?, double, bool, ui.Picture)? _drawn;
+  static (Cast, Color, double, double, String?, double, bool, ui.Picture)? _drawn;
 
   @override
   void paint(Canvas c, Size size) {
     final f = focus == null ? 0.0 : (fade?.value ?? 1);
     c.drawRect(Offset.zero & size, Paint()..color = paper.ground);
-    // About one percent a step.
-    final z = exp((log(zoom) * 90).round() / 90);
+    // While people step out of their groups every little step shows. Before
+    // and after that the same drawing will do until the lines would look too
+    // thick or thin: five percent.
+    var detail = detailAt(cast, zoom);
+    final steps = detail > 0 && detail < 1 ? 60 : 20;
+    final z = exp((log(zoom) * steps).round() / steps);
+    if (steps == 60) detail = detailAt(cast, z);
     final still = held == null && !(pop?.isAnimating ?? false) && !(walk?.isAnimating ?? false);
     final pos = {for (final p in cast.people) p.id: _pos(p)};
-    final plan = MapPlan(cast, pos, everyone ? 1 : max(detailAt(cast, z), f));
+    final plan = MapPlan(cast, pos, everyone ? 1 : max(detail, f));
     final near = {
       ?focus,
       if (focus != null)
@@ -399,14 +417,14 @@ class MapPainter extends CustomPainter {
     c.scale(zoom);
     c.translate(-center.dx, -center.dy);
     final d = _drawn;
-    if (still && d != null && identical(d.$1, cast) && d.$2 == paper.ground && d.$3 == z && d.$4 == focus && d.$5 == f && d.$6 == everyone) {
-      c.drawPicture(d.$7);
+    if (still && d != null && identical(d.$1, cast) && d.$2 == paper.ground && d.$3 == z && d.$4 == plan.detail && d.$5 == focus && d.$6 == f && d.$7 == everyone) {
+      c.drawPicture(d.$8);
     } else {
       final rec = ui.PictureRecorder();
       _world(Canvas(rec), plan, pos, near, f, z);
       final pic = rec.endRecording();
       c.drawPicture(pic);
-      _drawn = still ? (cast, paper.ground, z, focus, f, everyone, pic) : null;
+      _drawn = still ? (cast, paper.ground, z, plan.detail, focus, f, everyone, pic) : null;
     }
     c.restore();
     _names(c, size, plan, near, f);

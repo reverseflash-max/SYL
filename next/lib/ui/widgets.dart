@@ -296,19 +296,21 @@ void drawTie(Canvas c, Offset a, Offset b, TieType type, Color color, double w,
       final path = Path()..moveTo(a.dx, a.dy);
       for (var i = 1; i < teeth; i++) {
         final t = i / teeth;
-        final q = at(t) + normal(t) * (i.isOdd ? w * 1.7 : -w * 1.7);
+        final q = at(t) + n * (i.isOdd ? w * 1.7 : -w * 1.7);
         path.lineTo(q.dx, q.dy);
       }
       path.lineTo(b.dx, b.dy);
       c.drawPath(path, p);
     case TieType.met:
       final dash = w * 2.6, gap = w * 2.6;
-      final all = along(0);
-      for (final m in all.computeMetrics()) {
-        for (var x = 0.0; x < m.length; x += dash + gap) {
-          c.drawPath(m.extractPath(x, min(x + dash, m.length)), p..strokeWidth = w * .8);
-        }
+      final path = Path();
+      for (var x = 0.0; x < len; x += dash + gap) {
+        final p1 = at(x / len), p2 = at(min(x + dash, len) / len);
+        path
+          ..moveTo(p1.dx, p1.dy)
+          ..lineTo(p2.dx, p2.dy);
       }
+      c.drawPath(path, p..strokeWidth = w * .8);
   }
 }
 
