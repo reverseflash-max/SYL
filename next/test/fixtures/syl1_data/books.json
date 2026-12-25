@@ -1,0 +1,2 @@
+[{"id":"lotr","title":"The Lord of the Rings","author":"J. R. R. Tolkien","total_chapters":62,"chapter":14,"status":"reading","rating":null,"cover_id":14627509,"reading_log":[{"date":"2026-10-20","chapters":2},{"date":"2026-10-21","marked":true}]},
+ {"id":"hobbit","title":"The Hobbit","author":"Tolkien","total_chapters":19,"chapter":19,"status":"finished","rating":4.5,"finished_at":"2026-09-30"}]

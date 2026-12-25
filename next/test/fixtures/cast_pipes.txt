@@ -1,0 +1,169 @@
+BOOK: The Salt Meridian
+CHAPTERS: 60
+NOTE: Shared SYL test cast. 80 people. Chapter = first appears.
+
+PEOPLE
+Name | Group | First chapter | One line
+Mara Venn | Ferry crew | 1 | Ferryman who carries secret letters
+Tomas Venn | Ferry crew | 1 | Mara's brother, mends nets
+Odette Rell | Rell house | 1 | Widow who owns the ferry licence
+Harlan Rell | Rell house | 2 | Odette's son, harbour clerk
+Sef Arlo | Dockhands | 3 | Crane operator, owes money
+Bibi Arlo | Dockhands | 3 | Sef's sister, runs the soup stall
+Captain Ilya Sorin | Harbour guard | 3 | Guard captain, by the book
+Pell Sorin | Harbour guard | 4 | Ilya's nephew, new recruit
+Ana Kade | Kade merchants | 4 | Spice merchant, sharp tongue
+Rurik Kade | Kade merchants | 5 | Ana's husband, keeps ledgers
+Lina Kade | Kade merchants | 5 | Their daughter, apprentice trader
+Old Fen | Dockhands | 6 | Retired pilot, knows sandbars
+Sister Wren | Temple | 6 | Temple sister, tends the drowned shrine
+Brother Ansel | Temple | 7 | Temple brother, rings the bell
+Dario Mett | Smugglers | 7 | Smuggler, charming liar
+Vesna Mett | Smugglers | 8 | Dario's cousin, forger
+Garr Holt | Harbour guard | 8 | Sergeant, drinks too much
+Mina Holt | Ferry crew | 9 | Garr's wife, ferry ticket seller
+Joss Parn | Dockhands | 9 | Young dockhand, quick hands
+Elif Parn | Dockhands | 10 | Joss's mother, rope maker
+Lord Cassian Vale | Vale court | 10 | Noble who funds the coup
+Lady Mireille Vale | Vale court | 11 | Cassian's wife, spies for the temple
+Corin Vale | Vale court | 12 | Their son, duellist
+Sable Quinn | Smugglers | 12 | Knife thrower, Dario's rival
+Hettie Quinn | Kade merchants | 13 | Sable's aunt, cloth seller
+Master Odo | Temple | 13 | Temple master, blind
+Nia Odo | Temple | 14 | Odo's granddaughter, guides pilgrims
+Fennick Ro | Ferry crew | 14 | Night ferryman, silent
+Asha Ro | Ferry crew | 15 | Fennick's daughter, sings
+Bram Teague | Dockhands | 15 | Foreman, settles dock fights
+Clara Teague | Dockhands | 16 | Bram's wife, midwife
+Ivo Lind | Kade merchants | 16 | Glass merchant, nervous
+Petra Lind | Kade merchants | 17 | Ivo's sister, makes bottles
+Rhea Sol | Vale court | 17 | Court musician
+Dain Sol | Vale court | 18 | Rhea's brother, guard officer
+Mother Yara | Temple | 18 | Oldest temple sister
+Kito Yara | Smugglers | 19 | Yara's estranged son
+Lysa Brent | Harbour guard | 19 | Guard scout, archer
+Owen Brent | Harbour guard | 20 | Lysa's father, retired
+Tilda Marsh | Dockhands | 20 | Fish seller, gossip
+Hugo Marsh | Dockhands | 21 | Tilda's brother, boat builder
+Selene Aris | Vale court | 21 | Astronomer at court
+Marcus Aris | Vale court | 22 | Selene's husband, map maker
+Ines Duarte | Kade merchants | 22 | Wine merchant from the south
+Paulo Duarte | Kade merchants | 23 | Ines's brother, caravan guard
+Greta Voss | Smugglers | 23 | Smuggler captain, feared
+Emil Voss | Smugglers | 24 | Greta's son, navigator
+Noor Haddad | Temple | 24 | Healer, temple trained
+Samir Haddad | Ferry crew | 25 | Noor's brother, ferry rower
+Ada Kline | Harbour guard | 25 | Guard quartermaster
+Felix Kline | Harbour guard | 26 | Ada's son, messenger
+Rosa Miro | Dockhands | 26 | Net weaver, sings shanties
+Tomas Miro | Dockhands | 27 | Rosa's husband, diver
+Vera Noll | Vale court | 27 | Court spymaster
+Anton Noll | Vale court | 28 | Vera's brother, tax collector
+Milo Fen | Dockhands | 28 | Old Fen's grandson
+June Fen | Ferry crew | 29 | Milo's sister, ferry apprentice
+Caspian Grey | Smugglers | 30 | Gambler, owes Dario
+Livia Grey | Vale court | 31 | Caspian's sister, court lady
+Henrik Dahl | Kade merchants | 32 | Timber merchant
+Signe Dahl | Kade merchants | 33 | Henrik's wife, accountant
+Otto Berg | Harbour guard | 34 | Guard engineer, builds gates
+Frida Berg | Harbour guard | 35 | Otto's daughter, smith
+Yusuf Ali | Temple | 36 | Temple scribe, copies records
+Mariam Ali | Temple | 37 | Yusuf's wife, archivist
+Karl Brandt | Dockhands | 38 | Crane builder
+Elsa Brandt | Dockhands | 39 | Karl's mother, innkeeper
+Rene Faber | Smugglers | 40 | Fence for stolen goods
+Colette Faber | Smugglers | 41 | Rene's wife, lockpicker
+Dmitri Volkov | Vale court | 42 | Foreign envoy
+Natasha Volkov | Vale court | 43 | Dmitri's sister, translator
+Arjun Mehta | Kade merchants | 44 | Tea merchant
+Priya Mehta | Kade merchants | 45 | Arjun's wife, herbalist
+Lars Eriksen | Ferry crew | 46 | Ferry engineer
+Ingrid Eriksen | Ferry crew | 47 | Lars's daughter, pilot
+Marco Ruiz | Dockhands | 48 | Sail maker
+Lucia Ruiz | Dockhands | 49 | Marco's sister, painter
+Henri Blanc | Temple | 50 | Temple cook
+Odile Blanc | Temple | 51 | Henri's wife, gardener
+Stefan Kraus | Harbour guard | 52 | Guard trainer
+
+CONNECTIONS
+Mara Venn - Tomas Venn: sister and brother
+Mara Venn - Odette Rell: works for
+Mara Venn - Dario Mett: hides letters for
+Mara Venn - Samir Haddad: rows with
+Tomas Venn - Bibi Arlo: trades river news with
+Odette Rell - Harlan Rell: mother and son
+Harlan Rell - Ana Kade: owes gambling debts to
+Harlan Rell - Captain Ilya Sorin: reports to
+Sef Arlo - Bibi Arlo: brother and sister
+Sef Arlo - Garr Holt: owes money to
+Captain Ilya Sorin - Pell Sorin: uncle and nephew
+Captain Ilya Sorin - Garr Holt: commands
+Ana Kade - Rurik Kade: married
+Ana Kade - Lina Kade: mother and daughter
+Rurik Kade - Vera Noll: secretly paid by
+Lina Kade - Corin Vale: betrothed to
+Old Fen - Milo Fen: grandfather and grandson
+Old Fen - June Fen: grandfather and granddaughter
+Sister Wren - Brother Ansel: temple siblings in faith
+Sister Wren - Lady Mireille Vale: confides in
+Brother Ansel - Master Odo: serves
+Dario Mett - Vesna Mett: cousins
+Dario Mett - Sable Quinn: rivals
+Dario Mett - Caspian Grey: is owed money by
+Vesna Mett - Rene Faber: sells forgeries to
+Garr Holt - Mina Holt: married
+Mina Holt - Mara Venn: sells tickets for
+Joss Parn - Elif Parn: son and mother
+Lord Cassian Vale - Lady Mireille Vale: married
+Lord Cassian Vale - Corin Vale: father and son
+Lord Cassian Vale - Greta Voss: funds through
+Lady Mireille Vale - Vera Noll: spies on
+Sable Quinn - Hettie Quinn: niece and aunt
+Master Odo - Nia Odo: grandfather and granddaughter
+Fennick Ro - Asha Ro: father and daughter
+Bram Teague - Clara Teague: married
+Bram Teague - Karl Brandt: works with
+Ivo Lind - Petra Lind: brother and sister
+Rhea Sol - Dain Sol: sister and brother
+Mother Yara - Kito Yara: mother and estranged son
+Kito Yara - Greta Voss: crews for
+Lysa Brent - Owen Brent: daughter and father
+Tilda Marsh - Hugo Marsh: sister and brother
+Selene Aris - Marcus Aris: married
+Ines Duarte - Paulo Duarte: sister and brother
+Greta Voss - Emil Voss: mother and son
+Noor Haddad - Samir Haddad: sister and brother
+Ada Kline - Felix Kline: mother and son
+Rosa Miro - Tomas Miro: married
+Vera Noll - Anton Noll: sister and brother
+Milo Fen - June Fen: brother and sister
+Caspian Grey - Livia Grey: brother and sister
+Henrik Dahl - Signe Dahl: married
+Otto Berg - Frida Berg: father and daughter
+Yusuf Ali - Mariam Ali: married
+Karl Brandt - Elsa Brandt: son and mother
+Rene Faber - Colette Faber: married
+Dmitri Volkov - Natasha Volkov: brother and sister
+Arjun Mehta - Priya Mehta: married
+Lars Eriksen - Ingrid Eriksen: father and daughter
+Marco Ruiz - Lucia Ruiz: brother and sister
+Henri Blanc - Odile Blanc: married
+Mara Venn - Sister Wren: confides in
+Harlan Rell - Lina Kade: childhood friends
+Captain Ilya Sorin - Lord Cassian Vale: distrusts
+Ana Kade - Ines Duarte: trade rivals
+Sef Arlo - Joss Parn: mentors
+Bibi Arlo - Tilda Marsh: soup stall neighbours
+Pell Sorin - Felix Kline: friends
+Corin Vale - Dain Sol: duelling rivals
+Sable Quinn - Kito Yara: lovers, secret
+Nia Odo - Asha Ro: friends
+Clara Teague - Noor Haddad: heals with
+Petra Lind - Lucia Ruiz: makes bottles for her paints
+Rhea Sol - Livia Grey: performs for
+Emil Voss - Ingrid Eriksen: navigators, rivals
+Frida Berg - Karl Brandt: smiths for
+Mariam Ali - Vera Noll: shares records with, unaware
+Priya Mehta - Noor Haddad: supplies herbs to
+Marco Ruiz - Hugo Marsh: sail maker and boat builder
+Stefan Kraus - Lysa Brent: trains

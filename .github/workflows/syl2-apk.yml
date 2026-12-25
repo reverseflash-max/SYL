@@ -1,0 +1,147 @@
+# Builds SYL 2 (the rebuilt app in next/) and publishes it as the
+# "syl2-latest" release. It never touches "apk-latest", the first SYL app's
+# release, and the two apps have different ids, so both can be installed.
+name: SYL 2 APK
+
+on:
+  push:
+    paths:
+      - "next/**"
+      - ".github/workflows/syl2-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: syl2-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: next
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+      # Their answers can change without us changing anything, so this tells
+      # and doesn't block.
+      - name: Open Library and Wikidata still answer the way SYL reads them
+        continue-on-error: true
+        run: |
+          flutter test tools/live_lookup.dart > lookup.txt 2>&1 || echo "::warning::Looking books up had trouble"
+          grep -E "LOOKUP|Error|Exception" lookup.txt | head -10 | sed 's/^/::notice::/'
+
+      - name: Converter for old SYL data still works
+        run: python3 tools/import_syl1.py test/fixtures/syl1_data /tmp/syl-import.json
+
+      - name: Set up signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SYL_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.SYL_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::warning::No signing key secrets set; this APK can't update an installed copy."
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/syl-upload.jks
+          {
+            echo "storeFile=syl-upload.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=syl"
+            echo "keyPassword=$KEYSTORE_PASSWORD"
+          } > android/key.properties
+
+      # The run number is the version code, so every build counts up: phones
+      # take it as an update, and Google Play accepts each upload.
+      - run: flutter build apk --release --build-number=${{ github.run_number }}
+      - run: flutter build appbundle --release --build-number=${{ github.run_number }}
+
+      - name: Name the files
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk syl2.apk
+          cp build/app/outputs/bundle/release/app-release.aab syl2.aab
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: syl2
+          path: |
+            next/syl2.apk
+            next/syl2.aab
+
+      - name: Publish as the syl2-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete syl2-latest --yes --cleanup-tag || true
+          gh release create syl2-latest syl2.apk syl2.aab \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "SYL 2 (latest build)" \
+            --notes "The rebuilt SYL, build ${{ github.run_number }}, from ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}. On your phone: download syl2.apk, open it, and allow installing from this source if asked. It updates an earlier SYL 2, and sits beside your first SYL app without touching its data. syl2.aab is the same build for Google Play."
+
+  # Uses the app on a real Android: first launch, adding someone, saving and
+  # reopening, and reading a photographed page. On its own, so a slow emulator
+  # never holds up the build.
+  phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: next
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Let the emulator use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - run: flutter build apk --debug --target-platform android-x64 integration_test/phone_test.dart
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          working-directory: next
+          script: |
+            flutter drive --driver=test_driver/integration_test.dart --target=integration_test/phone_test.dart
+            timeout 900 flutter drive --profile --driver=test_driver/integration_test.dart --target=integration_test/smooth_test.dart > smooth.txt 2>&1 || true
+      # Slow frames on a shared machine say little, so this informs and never fails.
+      - name: How long frames took with 84 people on the map
+        if: always()
+        run: |
+          grep -o 'SMOOTH.*' smooth.txt | sort -u | sed 's/^/::notice title=Frames::/' || (echo '::notice title=Frames::no timings'; tail -40 smooth.txt)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phone-screens
+          path: next/build/phone
+          if-no-files-found: ignore
