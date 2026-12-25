@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'book_text.dart';
 import 'cast.dart';
+import 'cast_list.dart';
 import 'layout.dart';
 import 'lookup.dart';
 import 'patchwork.dart';
@@ -109,6 +110,7 @@ class Store extends ChangeNotifier {
       arrange(b, save: false);
     }
     _changed();
+    unawaited(_sweep());
   }
 
   void addSamples() {
@@ -130,6 +132,7 @@ class Store extends ChangeNotifier {
   bool get hasSamples => lib.books.any((b) => b.sample);
 
   void removeSamples() {
+    _remember();
     for (final b in [...lib.books.where((b) => b.sample)]) {
       _dropBook(b, remember: false);
     }
@@ -163,7 +166,23 @@ class Store extends ChangeNotifier {
 
   /// One step back, for the Undo that follows anything that removes.
   String? _before;
-  void _remember() => _before = jsonEncode(lib.toJson());
+  bool _grouped = false;
+  void _remember() {
+    if (!_grouped) _before = jsonEncode(lib.toJson());
+  }
+
+  /// Everything [f] does is undone by a single Undo.
+  T asOne<T>(T Function() f) {
+    _remember();
+    final was = _grouped;
+    _grouped = true;
+    try {
+      return f();
+    } finally {
+      _grouped = was;
+    }
+  }
+
   void undo() {
     if (_before == null) return;
     final key = lib.settings.aiKey;
@@ -381,18 +400,19 @@ class Store extends ChangeNotifier {
     lib.notes.removeWhere((n) => n.bookId == b.id);
     lib.events.removeWhere((e) => e.bookId == b.id && b.sample);
     out.forEach(gone);
-    _index.remove(b.id);
-    _covers.remove(b.id);
-    _askedFor.remove(b.id);
-    if (_dir != null) {
-      unawaited(() async {
-        for (final f in [File('${_dir!.path}/names_${b.id}.json'), _coverFile(b)!]) {
-          try {
-            if (await f.exists()) await f.delete();
-          } catch (_) {}
-        }
-      }());
-    }
+    // Its cover and names stay on disk until the next start, for Undo.
+  }
+
+  /// Clears out what deleted books left behind.
+  Future<void> _sweep() async {
+    final dir = _dir;
+    if (dir == null || recoveredFrom != null) return;
+    try {
+      await for (final f in dir.list()) {
+        final id = RegExp(r'^(?:cover_(.+)|names_(.+)\.json)$').firstMatch(f.uri.pathSegments.last);
+        if (f is File && id != null && lib.book(id[1] ?? id[2]) == null) await f.delete();
+      }
+    } catch (_) {}
   }
 
   void opened(Book b) {
@@ -431,6 +451,7 @@ class Store extends ChangeNotifier {
   }
 
   void finish(Book b, {int? rating}) {
+    _remember();
     if (b.chapters != null && b.chapter < b.chapters!) setChapter(b, b.chapters!);
     b.status = BookStatus.finished;
     b.finishedAt = DateTime.now();
@@ -614,6 +635,64 @@ class Store extends ChangeNotifier {
     return p;
   }
 
+  /// Puts a whole list on the map: into [into], or a new book. Whoever is
+  /// here already stays as they are, so bringing a list in twice is harmless.
+  ({Book book, int people, int ties}) addCastList(CastList l, {Book? into, String? title, int? chapter}) => asOne(() {
+        final b = into ??
+            addBook(
+              title: title ?? l.title,
+              author: l.author,
+              chapters: l.chapters == null ? null : max(l.chapters!, l.lastChapter),
+              chapter: chapter ?? l.lastChapter,
+            );
+        if (into != null && l.chapters != null && (b.chapters ?? 0) < l.chapters!) b.chapters = l.chapters;
+        final mine = <String, Person>{
+          for (final p in lib.people)
+            if (p.world == b.world)
+              for (final n in p.allNames) n.toLowerCase(): p
+        };
+        final start = DateTime.now();
+        var people = 0, ties = 0;
+        for (final x in l.people) {
+          if (mine.containsKey(x.name.toLowerCase())) continue;
+          final p = Person(
+            id: newId('p'),
+            world: b.world,
+            name: x.name,
+            about: x.about,
+            group: x.group,
+            bookId: b.id,
+            // Nothing said about when: they've been there from the start.
+            chapter: x.chapter ?? 1,
+            metAt: start.add(Duration(milliseconds: people)),
+          );
+          lib.people.add(p);
+          mine[x.name.toLowerCase()] = p;
+          people++;
+        }
+        final said = <Tie>{};
+        for (final t in l.ties) {
+          final a = mine[t.a.toLowerCase()], c = mine[t.b.toLowerCase()];
+          if (a == null || c == null || a.id == c.id) continue;
+          // They can't be connected before you've met them both.
+          final ch = max(1, max(a.bookId == b.id ? a.chapter : 1, c.bookId == b.id ? c.chapter : 1));
+          final how = t.label.isEmpty ? defaultLabel(TieType.met) : t.label;
+          final had = tieBetween(a.id, c.id);
+          if (had == null) {
+            final made = Tie(id: newId('t'), a: a.id, b: c.id, states: [TieState(bookId: b.id, chapter: ch, type: tieTypeFor(how), label: how)]);
+            lib.ties.add(made);
+            said.add(made);
+            ties++;
+          } else if (said.contains(had)) {
+            // A second thing about the same two people is kept as a note.
+            lib.notes.add(Note(id: newId('n'), bookId: b.id, chapter: ch, text: '${tieSentence(how, a.name, c.name)}.', people: [a.id, c.id]));
+          }
+        }
+        arrange(b, save: false);
+        _changed();
+        return (book: b, people: people, ties: ties);
+      });
+
   void updatePerson(Person p, void Function(Person) edit) {
     final g = p.group;
     edit(p);
@@ -638,6 +717,7 @@ class Store extends ChangeNotifier {
   }
 
   void move(Person p, double x, double y) {
+    _remember();
     p
       ..x = x
       ..y = y

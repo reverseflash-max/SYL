@@ -147,8 +147,8 @@ class _TieSheetState extends State<TieSheet> {
               ]),
               const SizedBox(height: 14),
               TiePicker(
-                aName: shortName(x.name),
-                bName: shortName(y.name),
+                aName: cast.short(x),
+                bName: cast.short(y),
                 type: type,
                 label: label,
                 onChanged: (t, l) => setState(() {
@@ -183,14 +183,16 @@ class _TieSheetState extends State<TieSheet> {
             if (old != null) ...[
               Slab('Remove', onTap: () {
                 store.deleteTie(old);
+                showSlip(context, '${cast.short(x)} and ${cast.short(y)} are no longer connected.', onUndo: store.undo);
                 Navigator.pop(context, true);
               }),
               const SizedBox(width: 8),
             ],
             Expanded(
               child: Slab(old == null ? 'Connect them' : 'Save', strong: true, onTap: () {
-                store.connect(book, x, y, type, label,
-                    chapter: _fix && old != null ? old.states.last.chapter : ch, replace: _fix && old != null);
+                store.asOne(() => store.connect(book, x, y, type, label,
+                    chapter: _fix && old != null ? old.states.last.chapter : ch, replace: _fix && old != null));
+                showSlip(context, '${tieSentence(label, cast.short(x), cast.short(y))}.', onUndo: store.undo);
                 Navigator.pop(context, true);
               }),
             ),

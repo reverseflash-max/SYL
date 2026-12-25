@@ -1,6 +1,7 @@
 // The map: everyone in the book, where they stand, and what's between them.
 
 import 'dart:math';
+import 'dart:ui' as ui;
 
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
@@ -202,6 +203,22 @@ class MapViewState extends State<MapView> with TickerProviderStateMixin {
         max(detailAt(widget.cast, zoom), widget.focus != null ? 1 : 0),
       );
 
+  /// Whether someone is on screen, with their name if there's room.
+  bool sees(Person p) {
+    final st = _plan().of(p);
+    return st.alpha > .5 && _open.contains(toScreen(st.at));
+  }
+
+  /// People who are neither shown nor counted. Always empty, or it's a bug.
+  List<Person> get unseen {
+    final plan = _plan();
+    final out = [for (final p in widget.cast.people) if (plan.of(p).alpha < .5) p];
+    return [
+      for (final p in out)
+        if (out.where((q) => q.group == p.group).length != (plan.hidden[p.group] ?? 0)) p
+    ];
+  }
+
   Person? _hit(Offset at) {
     Person? best;
     var bestD = double.infinity;
@@ -357,13 +374,20 @@ class MapPainter extends CustomPainter {
 
   double _bend(LiveTie t) => t.tie.id.codeUnits.fold(0, (a, b) => a + b).isEven ? .07 : -.07;
 
+  /// The last drawing of everything but the names. Panning moves it, and a
+  /// pinch only draws it again when the zoom has changed enough to notice, so
+  /// a hundred people move as easily as five.
+  static (Cast, Color, double, String?, double, bool, ui.Picture)? _drawn;
+
   @override
   void paint(Canvas c, Size size) {
     final f = focus == null ? 0.0 : (fade?.value ?? 1);
     c.drawRect(Offset.zero & size, Paint()..color = paper.ground);
+    // About one percent a step.
+    final z = exp((log(zoom) * 90).round() / 90);
+    final still = held == null && !(pop?.isAnimating ?? false) && !(walk?.isAnimating ?? false);
     final pos = {for (final p in cast.people) p.id: _pos(p)};
-    final plan = MapPlan(cast, pos, everyone ? 1 : max(detailAt(cast, zoom), f));
-    final who = {for (final p in cast.people) p.id: p};
+    final plan = MapPlan(cast, pos, everyone ? 1 : max(detailAt(cast, z), f));
     final near = {
       ?focus,
       if (focus != null)
@@ -374,10 +398,25 @@ class MapPainter extends CustomPainter {
     c.translate(size.width / 2, size.height / 2);
     c.scale(zoom);
     c.translate(-center.dx, -center.dy);
+    final d = _drawn;
+    if (still && d != null && identical(d.$1, cast) && d.$2 == paper.ground && d.$3 == z && d.$4 == focus && d.$5 == f && d.$6 == everyone) {
+      c.drawPicture(d.$7);
+    } else {
+      final rec = ui.PictureRecorder();
+      _world(Canvas(rec), plan, pos, near, f, z);
+      final pic = rec.endRecording();
+      c.drawPicture(pic);
+      _drawn = still ? (cast, paper.ground, z, focus, f, everyone, pic) : null;
+    }
+    c.restore();
+    _names(c, size, plan, near, f);
+  }
 
-    _lands(c, pos, 1 - f * .5, plan.detail);
+  void _world(Canvas c, MapPlan plan, Map<String, Offset> pos, Set<String> near, double f, double z) {
+    final who = {for (final p in cast.people) p.id: p};
+    _lands(c, plan, pos, z);
 
-    final w = (2.5 / zoom).clamp(1.6, 5.5);
+    final w = (2.5 / z).clamp(1.6, 5.5);
     void tie(LiveTie t, double alpha, double width) {
       final from = plan.of(who[t.tie.a]!), to = plan.of(who[t.tie.b]!);
       final a = from.at, b = to.at;
@@ -389,7 +428,7 @@ class MapPainter extends CustomPainter {
       final g = min(_grow(t.tie.a), _grow(t.tie.b)).clamp(0.0, 1.0);
       drawTie(c, a + u * ra, b - u * rb, t.now.type,
           paper.tie(t.now.type).withValues(alpha: alpha * g), width,
-          bend: _bend(t), reverse: bossNouns.contains(t.now.label.split(' ').last.toLowerCase()));
+          bend: _bend(t), reverse: firstLeads(t.now.label));
     }
 
     final crowd = cast.people.length > 14;
@@ -403,43 +442,63 @@ class MapPainter extends CustomPainter {
       // In a crowd, ties inside a group speak up and the long ones step back.
       final far = crowd && who[t.tie.a]!.group != who[t.tie.b]!.group;
       final quiet = far && !(stars.contains(t.tie.a) && stars.contains(t.tie.b));
-      tie(t, (met ? .5 : .85) * (far ? .5 : 1) * (quiet ? plan.detail : 1) * (1 - f * .86), w * (met || far ? .75 : 1));
-    }
-    if (focus != null) {
-      for (final t in cast.tiesOf(focus!)) {
-        tie(t, .82 + .18 * f, w * (1 + .35 * f));
-      }
+      tie(t, (met ? .5 : .85) * (far ? .5 : 1) * (quiet ? plan.detail : 1), w * (met || far ? .75 : 1));
     }
 
     // Faces, the nearest in front.
     final order = [...cast.people]..sort((a, b) => pos[a.id]!.dy.compareTo(pos[b.id]!.dy));
-    void face(Person p, double alpha) {
+    void face(Person p) {
       final st = plan.of(p);
-      alpha *= st.alpha;
-      final k = st.scale * _grow(p.id) * (p.id == held ? 1.15 : 1) * .92;
-      if (k <= 0 || alpha < .02) return;
-      final pic = lookPicture(cast.look(p), p.kind);
+      // Coming and going they grow and shrink. Fading that many faces is what
+      // makes a phone stutter.
+      final k = st.scale * st.alpha * _grow(p.id) * (p.id == held ? 1.15 : 1) * .92;
+      if (k < .03) return;
       c.save();
       c.translate(st.at.dx, st.at.dy);
       c.scale(k);
-      if (alpha < .99) {
-        c.saveLayer(const Rect.fromLTRB(-60, -84, 60, 64), Paint()..color = Color.fromRGBO(0, 0, 0, alpha));
-        c.drawPicture(pic);
-        c.restore();
-      } else {
-        c.drawPicture(pic);
-      }
+      c.drawPicture(lookPicture(cast.look(p), p.kind));
       c.restore();
     }
 
     for (final p in order) {
-      if (!near.contains(p.id)) face(p, 1 - f * .78);
+      if (!near.contains(p.id)) face(p);
+    }
+    if (focus == null) return;
+    // One sheet of thin paper over everybody else.
+    c.drawColor(paper.ground.withValues(alpha: f * .76), BlendMode.srcOver);
+    for (final t in cast.tiesOf(focus!)) {
+      tie(t, .82 + .18 * f, w * (1 + .35 * f));
     }
     for (final p in order) {
-      if (near.contains(p.id)) face(p, 1);
+      if (near.contains(p.id)) face(p);
     }
-    c.restore();
-    _names(c, size, plan, near, f);
+  }
+
+  /// Words on the map, set once and kept.
+  static final _set = <(String, TextStyle, double, int, bool), TextPainter>{};
+  static TextPainter _words(String s, TextStyle style, double room, {int lines = 1, bool rim = false}) {
+    if (_set.length > 700) _set.clear();
+    return _set[(s, style, room, lines, rim)] ??= TextPainter(
+      text: TextSpan(
+          text: s,
+          style: !rim
+              ? style
+              : TextStyle(
+                  fontFamily: style.fontFamily,
+                  fontWeight: style.fontWeight,
+                  fontSize: style.fontSize,
+                  height: style.height,
+                  letterSpacing: style.letterSpacing,
+                  foreground: Paint()
+                    ..style = PaintingStyle.stroke
+                    ..strokeJoin = StrokeJoin.round
+                    ..strokeWidth = 4
+                    ..color = style.color!)),
+      textDirection: TextDirection.ltr,
+      textAlign: TextAlign.center,
+      maxLines: lines,
+      ellipsis: '…',
+    )..layout(maxWidth: room);
   }
 
   /// Names stay at a size you can read however far out you are. When there
@@ -457,9 +516,10 @@ class MapPainter extends CustomPainter {
           p.id: Rect.fromCenter(center: scr(pos[p.id]!), width: 52 * zoom * plan.of(p).scale, height: 70 * zoom * plan.of(p).scale)
     };
     final fs = (13.5 + 4.5 * (zoom - .4) + 2.5 * (1 - plan.detail)).clamp(13.0, 19.0) * textScale;
+    double half(double v) => (v * 2).round() / 2;
     final said = <Rect>[];
     // Two short lines beat one long one that runs into the neighbours.
-    final room = (colW * (2 - .8 * plan.detail) * zoom).clamp(82.0 * textScale, 150.0);
+    final room = ((colW * (2 - .8 * plan.detail) * zoom).clamp(82.0 * textScale, 150.0) / 4).round() * 4.0;
     for (final p in order) {
       if (_grow(p.id) < .5) continue;
       final st = plan.of(p);
@@ -467,17 +527,10 @@ class MapPainter extends CustomPainter {
       final at = scr(pos[p.id]!);
       if (at.dx < -80 || at.dx > size.width + 80 || at.dy < -80 || at.dy > size.height + 80) continue;
       final lit = near.contains(p.id) && f > .5;
-      final tp = TextPainter(
-        text: TextSpan(
-            text: shortName(p.name),
-            style: sign(p.id == focus && f > .5 ? fs * 1.25 : fs,
-                color: paper.ink.withValues(alpha: near.contains(p.id) ? 1 : 1 - f * .8))),
-        textDirection: TextDirection.ltr,
-        textAlign: TextAlign.center,
-        maxLines: 2,
-        ellipsis: '…',
-      )..layout(maxWidth: room);
-      var o = at + Offset(-tp.width / 2, 47 * st.scale * zoom + 2);
+      final dim = near.contains(p.id) ? 0.0 : (f * 12).round() / 12;
+      final fit = half(p.id == focus && f > .5 ? fs * 1.25 : fs);
+      final tp = _words(cast.short(p), sign(fit, color: paper.ink.withValues(alpha: 1 - dim * .8)), room, lines: 2);
+      var o = at + Offset(-tp.width / 2, 47 * st.scale * max(st.alpha, .4) * zoom + 2);
       // Nobody loses half their name to the edge of the screen.
       if (at.dx > 0 && at.dx < size.width && tp.width < size.width - 8) {
         o = Offset(o.dx.clamp(4.0, size.width - 4 - tp.width), o.dy);
@@ -488,22 +541,9 @@ class MapPainter extends CustomPainter {
       if (clash && !lit) continue;
       said.add(r);
       // A rim of paper keeps the lines from running through the letters.
-      TextPainter(
-        text: TextSpan(
-            text: shortName(p.name),
-            style: sign(p.id == focus && f > .5 ? fs * 1.25 : fs).copyWith(
-                foreground: Paint()
-                  ..style = PaintingStyle.stroke
-                  ..strokeJoin = StrokeJoin.round
-                  ..strokeWidth = 4
-                  ..color = (p.group.isEmpty ? paper.ground : paper.land).withValues(alpha: near.contains(p.id) ? 1 : 1 - f))),
-        textDirection: TextDirection.ltr,
-        textAlign: TextAlign.center,
-        maxLines: 2,
-        ellipsis: '…',
-      )
-        ..layout(maxWidth: room)
-        ..paint(c, o);
+      _words(cast.short(p), sign(fit, color: (p.group.isEmpty ? paper.ground : paper.land).withValues(alpha: 1 - dim)), room,
+              lines: 2, rim: true)
+          .paint(c, o);
       tp.paint(c, o);
     }
 
@@ -522,9 +562,9 @@ class MapPainter extends CustomPainter {
                 height: 1.1,
                 color: paper.tie(t.now.type).withValues(alpha: (f - .6) * 2.5))),
         textDirection: TextDirection.ltr,
-        maxLines: 1,
+        maxLines: 2,
         ellipsis: '…',
-      )..layout(maxWidth: 130);
+      )..layout(maxWidth: 150);
       // Somewhere along the line that isn't on a face or another word.
       Rect? spot;
       for (final u in const [.5, .4, .6, .32, .68]) {
@@ -543,7 +583,8 @@ class MapPainter extends CustomPainter {
   }
 
   /// A patch of darker paper under each group, with its name on it.
-  void _lands(Canvas c, Map<String, Offset> pos, double alpha, double detail) {
+  void _lands(Canvas c, MapPlan plan, Map<String, Offset> pos, double zoom) {
+    final detail = plan.detail;
     final names = <(TextPainter, Offset, double)>[];
     for (final g in cast.groups) {
       final mates = [for (final p in cast.people) if (p.group == g) p];
@@ -561,11 +602,12 @@ class MapPainter extends CustomPainter {
           pts.add(o + Offset(x + n.nextDouble() * 5, y + n.nextDouble() * 5));
         }
       }
+      final more = plan.hidden[g] ?? 0;
       final tp = TextPainter(
         text: TextSpan(
-            // One narrow column has room for the name only.
-            text: detail < .5 && mates.length > 3 && box.width > 150 ? '$g  ${mates.length}' : g,
-            style: sign((21 / zoom).clamp(24.0, 46.0), color: paper.ink.withValues(alpha: .72 * alpha))),
+            // A single row has no room for the count underneath.
+            text: detail < .5 && more > 0 && box.height < 230 ? '$g +$more' : g,
+            style: sign((21 / zoom).clamp(24.0, 46.0), color: paper.ink.withValues(alpha: .72))),
         textDirection: TextDirection.ltr,
         textAlign: TextAlign.center,
         maxLines: 2,
@@ -585,8 +627,14 @@ class MapPainter extends CustomPainter {
         Offset(cx + room / 2 + 6, box.top + 10),
         Offset(cx - room / 2 - 6, box.top + 10),
       ]);
-      c.drawPath(Path()..addPolygon(_hull(pts), true), Paint()..color = paper.land.withValues(alpha: alpha));
+      c.drawPath(Path()..addPolygon(_hull(pts), true), Paint()..color = paper.land);
       names.add((tp, o, k));
+      // Nobody just disappears: a patch says how many more are in it.
+      if (more > 0 && detail < .5 && box.height >= 230) {
+        final t = _words(box.width < 170 ? '+$more' : 'and $more more', text((15 / zoom).clamp(17.0, 60.0), weight: FontWeight.w700, color: paper.ink, height: 1), 600);
+        final s = min(1.0, min((box.width - 12) / t.width, 44 / t.height));
+        names.add((t, Offset(box.center.dx - t.width * s / 2, box.bottom - 8 - t.height * s), s));
+      }
     }
     for (final (tp, o, k) in names) {
       c.save();

@@ -315,8 +315,9 @@ void drawTie(Canvas c, Offset a, Offset b, TieType type, Color color, double w,
 OverlayEntry? _slip;
 Timer? _slipTimer;
 
-/// A line at the top of the screen, never over what you're typing.
-void showSlip(BuildContext context, String message, {VoidCallback? onUndo, String action = 'Undo'}) {
+/// A line near the top of the screen, never over what you're typing. One with
+/// something to tap stays a while, so it leaves the buttons at the top free.
+void showSlip(BuildContext context, String message, {VoidCallback? onUndo, String action = 'Undo', VoidCallback? onGone}) {
   final overlay = Overlay.of(context, rootOverlay: true);
   final p = Paper.of(context);
   hideSlip();
@@ -324,7 +325,7 @@ void showSlip(BuildContext context, String message, {VoidCallback? onUndo, Strin
     builder: (c) => Positioned(
       left: 10,
       right: 10,
-      top: MediaQuery.of(c).padding.top + 6,
+      top: MediaQuery.of(c).padding.top + (onUndo == null ? 6 : 64),
       child: PaperScope(
         paper: p,
         child: Semantics(
@@ -344,6 +345,7 @@ void showSlip(BuildContext context, String message, {VoidCallback? onUndo, Strin
                 if (onUndo != null)
                   TextButton(
                     onPressed: () {
+                      _slipGone = null;
                       hideSlip();
                       onUndo();
                     },
@@ -357,18 +359,25 @@ void showSlip(BuildContext context, String message, {VoidCallback? onUndo, Strin
     ),
   );
   _slip = e;
+  _slipGone = onGone;
   _slipNew = true;
   Timer(const Duration(milliseconds: 300), () => _slipNew = false);
   overlay.insert(e);
-  _slipTimer = Timer(Duration(seconds: onUndo == null ? 3 : 6), hideSlip);
+  _slipTimer = Timer(Duration(seconds: onUndo == null ? 3 : 8), hideSlip);
 }
 
 bool _slipNew = false;
 
+/// Told when the message goes away unanswered.
+VoidCallback? _slipGone;
+
 /// A message stays with the screen it was about. One that was shown as its
 /// page closed ("Vin is off the map") belongs to the screen underneath.
 class SlipKeeper extends NavigatorObserver {
+  /// Counts the pages that came and went.
+  final turns = ValueNotifier(0);
   void _turned() {
+    turns.value++;
     if (!_slipNew) hideSlip();
   }
 
@@ -382,6 +391,9 @@ void hideSlip() {
   _slipTimer?.cancel();
   _slip?.remove();
   _slip = null;
+  final gone = _slipGone;
+  _slipGone = null;
+  gone?.call();
 }
 
 Future<T?> openSheet<T>(BuildContext context, Widget child) {
@@ -407,13 +419,84 @@ Future<T?> openSheet<T>(BuildContext context, Widget child) {
   );
 }
 
+/// What a page hands back when it was left with something typed in it:
+/// how to open it again exactly as it was.
+class LeftHalfway {
+  const LeftHalfway(this.again);
+  final Widget Function() again;
+}
+
+/// Leaving by the back button or the cross never throws words away. The page
+/// closes at once, and the screen underneath offers to go back to it.
+class KeepsWords extends StatelessWidget {
+  const KeepsWords({super.key, required this.typed, required this.again, required this.child});
+  final bool typed;
+  final Widget Function() again;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => PopScope<Object?>(
+        canPop: !typed,
+        onPopInvokedWithResult: (did, _) {
+          if (!did) Navigator.pop<Object?>(context, LeftHalfway(again));
+        },
+        child: child,
+      );
+}
+
+/// The second tap of a double tap would land on whatever just slid in, or on
+/// what was under the page that closed. For a moment after either, taps go
+/// nowhere.
+class SteadyHand extends StatefulWidget {
+  const SteadyHand({super.key, required this.turned, required this.child});
+  final Listenable turned;
+  final Widget child;
+  @override
+  State<SteadyHand> createState() => _SteadyHandState();
+}
+
+class _SteadyHandState extends State<SteadyHand> with SingleTickerProviderStateMixin {
+  late final _rest = AnimationController(vsync: this, duration: const Duration(milliseconds: 280), value: 1)
+    ..addStatusListener((s) => setState(() => _wait = s == AnimationStatus.forward));
+  bool _wait = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.turned.addListener(_go);
+  }
+
+  void _go() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _rest.forward(from: 0);
+      });
+
+  @override
+  void dispose() {
+    widget.turned.removeListener(_go);
+    _rest.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AbsorbPointer(absorbing: _wait, child: widget.child);
+}
+
 /// Opens a page on the same colour of paper.
-Future<T?> openPage<T>(BuildContext context, int hue, Widget page) {
+Future<T?> openPage<T>(BuildContext context, int hue, Widget page) async {
   // A message belongs to the screen it was about.
   hideSlip();
-  return Navigator.of(context).push<T>(
+  Future<Object?> go(Widget page) => Navigator.of(context).push<Object?>(
       MaterialPageRoute(builder: (_) => OnPaper(hue: hue, child: page)),
     );
+  var r = await go(page);
+  while (r is LeftHalfway) {
+    if (!context.mounted) return null;
+    final back = Completer<bool>();
+    showSlip(context, "You left before it was saved.",
+        action: 'Go back to it', onUndo: () => back.complete(true), onGone: () => back.complete(false));
+    if (!await back.future || !context.mounted) return null;
+    r = await go(r.again());
+  }
+  return r as T?;
 }
 
 /// The top of a page: a way back, and what this is.

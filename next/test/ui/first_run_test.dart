@@ -248,6 +248,7 @@ void main() {
     final who = s.lib.people.singleWhere((p) => p.name == 'Halbarad');
     expect(who.about, 'friend of strider, grey hair, stubble');
     expect(t.takeException(), isNull);
+    await t.pump(const Duration(seconds: 9));
   });
 
   testWidgets('a cover can be found for a book you already have', (t) async {
@@ -291,6 +292,8 @@ void main() {
     await t.pump();
     await t.pump(const Duration(milliseconds: 800));
     expect(find.text('Gone Soon is gone.'), findsOneWidget);
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pump(const Duration(milliseconds: 400));
     await t.tap(find.text('Undo'));
     await t.pumpAndSettle();
     expect(s.lib.book(b.id), isNotNull);

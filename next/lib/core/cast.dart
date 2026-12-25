@@ -8,6 +8,7 @@
 
 import 'looks.dart';
 import 'model.dart';
+import 'relations.dart';
 
 class LiveTie {
   LiveTie(this.tie, this.now, this.before);
@@ -78,6 +79,24 @@ class Cast {
   List<LiveTie> tiesOf(String id) => _of[id] ?? const [];
   List<Note> notesOf(String id) => _notes[id] ?? const [];
   Person? person(String id) => people.where((p) => p.id == id).firstOrNull;
+
+  /// First names only, unless two people here share one: "Tomas Venn" and
+  /// "Tomas Miro" keep both names, whichever of them you have met.
+  String short(Person p) {
+    if (_shared == null) {
+      final seen = <String, String>{};
+      _shared = {};
+      for (final x in lib.people) {
+        if (x.world != book.world) continue;
+        final s = shortName(x.name);
+        if ((seen[s] ??= x.id) != x.id) _shared!.add(s);
+      }
+    }
+    final s = shortName(p.name);
+    return _shared!.contains(s) ? p.name : s;
+  }
+
+  Set<String>? _shared;
 
   bool isDead(Person p) => p.diedBook != null && _seen(p.diedBook!, p.diedChapter ?? 0);
 

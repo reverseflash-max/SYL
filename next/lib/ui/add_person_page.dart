@@ -17,9 +17,12 @@ import 'tie_sheet.dart';
 import 'widgets.dart';
 
 class AddPersonPage extends StatefulWidget {
-  const AddPersonPage({super.key, required this.bookId, this.name, this.tieTo});
+  const AddPersonPage({super.key, required this.bookId, this.name, this.tieTo, this.half});
   final String bookId;
   final String? name;
+
+  /// Half filled in, then left.
+  final HalfPerson? half;
 
   /// Someone they're connected to from the start.
   final String? tieTo;
@@ -27,17 +30,19 @@ class AddPersonPage extends StatefulWidget {
   State<AddPersonPage> createState() => _AddPersonPageState();
 }
 
+typedef HalfPerson = ({String name, String about, Kind kind, String group, String? tieTo, TieType type, String label, Set<String> skip});
+
 class _AddPersonPageState extends State<AddPersonPage> {
-  late final _name = TextEditingController(text: widget.name);
-  final _about = TextEditingController();
+  late final _name = TextEditingController(text: widget.half?.name ?? widget.name);
+  late final _about = TextEditingController(text: widget.half?.about);
   final _aboutFocus = FocusNode();
-  Kind _kind = Kind.person;
-  String _group = '';
-  late String? _tieTo = widget.tieTo;
-  TieType _type = TieType.friend;
-  String _label = 'friend';
+  late Kind _kind = widget.half?.kind ?? Kind.person;
+  late String _group = widget.half?.group ?? '';
+  late String? _tieTo = widget.half == null ? widget.tieTo : widget.half!.tieTo;
+  late TieType _type = widget.half?.type ?? TieType.friend;
+  late String _label = widget.half?.label ?? 'friend';
   bool _reading = false;
-  final _skip = <String>{};
+  late final _skip = {...?widget.half?.skip};
   List<String> _bookNames = const [];
 
   @override
@@ -103,16 +108,20 @@ class _AddPersonPageState extends State<AddPersonPage> {
     final had = store.named(b, name);
     if (had != null) return Navigator.pop(context, had.id);
     final about = _about.text.trim();
-    final person = store.addPerson(b, name, kind: _kind, about: about, group: _group);
-    if (about.isNotEmpty) {
-      final r = store.read(b, about, subject: name, subjectId: person.id);
-      store.saveReading(b, r, subject: person, skip: {
-        for (final w in r.people.skip(1)) if (_skip.contains(w.name)) w
-      });
-    }
-    final other = store.lib.person(_tieTo);
-    if (other != null) store.connect(b, person, other, _type, _label);
-    store.arrange(b);
+    final person = store.asOne(() {
+      final person = store.addPerson(b, name, kind: _kind, about: about, group: _group);
+      if (about.isNotEmpty) {
+        final r = store.read(b, about, subject: name, subjectId: person.id);
+        store.saveReading(b, r, subject: person, skip: {
+          for (final w in r.people.skip(1)) if (_skip.contains(w.name)) w
+        });
+      }
+      final other = store.lib.person(_tieTo);
+      if (other != null) store.connect(b, person, other, _type, _label);
+      store.arrange(b);
+      return person;
+    });
+    showSlip(context, '${person.name} is on the map.', onUndo: store.undo);
     Navigator.pop(context, person.id);
   }
 
@@ -137,150 +146,156 @@ class _AddPersonPageState extends State<AddPersonPage> {
     ].take(3);
     final to = store.lib.person(_tieTo);
 
-    return Scaffold(
-      body: SafeArea(
-        child: Column(children: [
-          PageTop('Someone new', close: true, actions: [
-            if (canReadPages)
-              TextButton.icon(
-                onPressed: _reading ? null : _photo,
-                icon: Icon(Icons.photo_camera_sharp, color: p.ink),
-                label: Text('Use a photo', style: sign(19, color: p.ink)),
-              ),
-          ]),
-          if (_reading) LinearProgressIndicator(color: p.ink, backgroundColor: p.land, minHeight: 5),
-          Expanded(
-            child: Narrow(
-              fill: true,
-              child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
-                Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  SizedBox(
-                    width: 112,
-                    height: 116,
-                    child: name.isEmpty
-                        ? Center(child: Text('?', style: sign(86, color: p.land)))
-                        : AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 180),
-                            child: Face(look, key: ValueKey(look.key), kind: _kind, size: 116),
-                          ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Field(
-                      controller: _name,
-                      label: 'Name',
-                      hint: 'Vin',
-                      autofocus: widget.name == null,
-                      caps: TextCapitalization.words,
-                      style: sign(30, color: p.ink),
-                      action: TextInputAction.next,
-                      onSubmit: (_) => _aboutFocus.requestFocus(),
-                    ),
-                  ),
-                ]),
-                if (guesses.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Wrap(spacing: 8, runSpacing: 8, children: [
-                    for (final g in guesses)
-                      Pick(g, on: false, onTap: () {
-                        _name.text = g;
-                        _aboutFocus.requestFocus();
-                      }),
-                  ]),
-                ],
-                if (had != null) ...[
-                  const SizedBox(height: 12),
-                  Label('${had.name} is already on the map.'),
-                ],
-                const SizedBox(height: 16),
-                Field(
-                  controller: _about,
-                  focus: _aboutFocus,
-                  label: 'What do you know so far?',
-                  hint: "street thief, red hair, Reen's sister, works for Camon",
-                  lines: 2,
-                  action: TextInputAction.done,
-                  onSubmit: (_) => _save(store, b),
+    return KeepsWords(
+      typed: typed.isNotEmpty && _name.text != widget.name || about.trim().isNotEmpty,
+      again: () => AddPersonPage(bookId: widget.bookId, half: (
+        name: _name.text, about: _about.text, kind: _kind, group: _group, tieTo: _tieTo, type: _type, label: _label, skip: _skip, //
+      )),
+      child: Scaffold(
+        body: SafeArea(
+          child: Column(children: [
+            PageTop('Someone new', close: true, actions: [
+              if (canReadPages)
+                TextButton.icon(
+                  onPressed: _reading ? null : _photo,
+                  icon: Icon(Icons.photo_camera_sharp, color: p.ink),
+                  label: Text('Use a photo', style: sign(19, color: p.ink)),
                 ),
-                const SizedBox(height: 8),
-                if (reading != null && reading.people.length > 1)
-                  _Understood(
-                    reading: reading,
-                    me: name,
-                    skip: _skip,
-                    onToggle: (n) => setState(() => _skip.contains(n) ? _skip.remove(n) : _skip.add(n)),
-                  )
-                else
-                  Text('You can skip this. The portrait follows your words, and anyone you name gets connected.',
-                      style: text(17, color: p.ink)),
-                if (_kind == Kind.person)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 10)),
-                      onPressed: _faces,
-                      icon: Icon(Icons.face_sharp, color: p.ink),
-                      label: Text('See which words draw what', style: sign(20, color: p.ink)),
+            ]),
+            if (_reading) LinearProgressIndicator(color: p.ink, backgroundColor: p.land, minHeight: 5),
+            Expanded(
+              child: Narrow(
+                fill: true,
+                child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
+                  Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    SizedBox(
+                      width: 112,
+                      height: 116,
+                      child: name.isEmpty
+                          ? Center(child: Text('?', style: sign(86, color: p.land)))
+                          : AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 180),
+                              child: Face(look, key: ValueKey(look.key), kind: _kind, size: 116),
+                            ),
                     ),
-                  ),
-                const SizedBox(height: 14),
-                if (others.isNotEmpty) ...[
-                  const Label('Connected to'),
-                  const SizedBox(height: 6),
-                  SizedBox(
-                    height: 108,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: others.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 6),
-                      itemBuilder: (_, i) => FaceButton(
-                        cast: cast,
-                        person: others[i],
-                        on: _tieTo == others[i].id,
-                        onTap: () => setState(() => _tieTo = _tieTo == others[i].id ? null : others[i].id),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Field(
+                        controller: _name,
+                        label: 'Name',
+                        hint: 'Vin',
+                        autofocus: widget.name == null,
+                        caps: TextCapitalization.words,
+                        style: sign(30, color: p.ink),
+                        action: TextInputAction.next,
+                        onSubmit: (_) => _aboutFocus.requestFocus(),
                       ),
                     ),
-                  ),
-                  if (to != null) ...[
-                    const SizedBox(height: 14),
-                    TiePicker(
-                      aName: name.isEmpty ? 'New person' : shortName(name),
-                      bName: shortName(to.name),
-                      type: _type,
-                      label: _label,
-                      onChanged: (t, l) => setState(() {
-                        _type = t;
-                        _label = l;
-                      }),
-                    ),
+                  ]),
+                  if (guesses.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Wrap(spacing: 8, runSpacing: 8, children: [
+                      for (final g in guesses)
+                        Pick(g, on: false, onTap: () {
+                          _name.text = g;
+                          _aboutFocus.requestFocus();
+                        }),
+                    ]),
                   ],
-                  const SizedBox(height: 20),
-                ],
-                if (cast.groups.isNotEmpty) ...[
-                  const Label('Belongs with'),
+                  if (had != null) ...[
+                    const SizedBox(height: 12),
+                    Label('${had.name} is already on the map.'),
+                  ],
+                  const SizedBox(height: 16),
+                  Field(
+                    controller: _about,
+                    focus: _aboutFocus,
+                    label: 'What do you know so far?',
+                    hint: "street thief, red hair, Reen's sister, works for Camon",
+                    lines: 2,
+                    action: TextInputAction.done,
+                    onSubmit: (_) => _save(store, b),
+                  ),
+                  const SizedBox(height: 8),
+                  if (reading != null && reading.people.length > 1)
+                    _Understood(
+                      reading: reading,
+                      me: name,
+                      skip: _skip,
+                      onToggle: (n) => setState(() => _skip.contains(n) ? _skip.remove(n) : _skip.add(n)),
+                    )
+                  else
+                    Text('You can skip this. The portrait follows your words, and anyone you name gets connected.',
+                        style: text(17, color: p.ink)),
+                  if (_kind == Kind.person)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 10)),
+                        onPressed: _faces,
+                        icon: Icon(Icons.face_sharp, color: p.ink),
+                        label: Text('See which words draw what', style: sign(20, color: p.ink)),
+                      ),
+                    ),
+                  const SizedBox(height: 14),
+                  if (others.isNotEmpty) ...[
+                    const Label('Connected to'),
+                    const SizedBox(height: 6),
+                    SizedBox(
+                      height: 108,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: others.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 6),
+                        itemBuilder: (_, i) => FaceButton(
+                          cast: cast,
+                          person: others[i],
+                          on: _tieTo == others[i].id,
+                          onTap: () => setState(() => _tieTo = _tieTo == others[i].id ? null : others[i].id),
+                        ),
+                      ),
+                    ),
+                    if (to != null) ...[
+                      const SizedBox(height: 14),
+                      TiePicker(
+                        aName: name.isEmpty ? 'New person' : shortName(name),
+                        bName: cast.short(to),
+                        type: _type,
+                        label: _label,
+                        onChanged: (t, l) => setState(() {
+                          _type = t;
+                          _label = l;
+                        }),
+                      ),
+                    ],
+                    const SizedBox(height: 20),
+                  ],
+                  if (cast.groups.isNotEmpty) ...[
+                    const Label('Belongs with'),
+                    const SizedBox(height: 6),
+                    Wrap(spacing: 8, runSpacing: 8, children: [
+                      for (final g in cast.groups.take(9))
+                        Pick(g, on: _group == g, onTap: () => setState(() => _group = _group == g ? '' : g)),
+                    ]),
+                    const SizedBox(height: 20),
+                  ],
+                  const Label('This is a'),
                   const SizedBox(height: 6),
                   Wrap(spacing: 8, runSpacing: 8, children: [
-                    for (final g in cast.groups.take(9))
-                      Pick(g, on: _group == g, onTap: () => setState(() => _group = _group == g ? '' : g)),
+                    for (final k in Kind.values)
+                      Pick(kindName(k), on: _kind == k, onTap: () => setState(() => _kind = k)),
                   ]),
-                  const SizedBox(height: 20),
-                ],
-                const Label('This is a'),
-                const SizedBox(height: 6),
-                Wrap(spacing: 8, runSpacing: 8, children: [
-                  for (final k in Kind.values)
-                    Pick(kindName(k), on: _kind == k, onTap: () => setState(() => _kind = k)),
                 ]),
-              ]),
+              ),
             ),
-          ),
-          SaveBar(
-            label: had != null
-                ? 'Show ${shortName(had.name)}'
-                : 'Put ${name.isEmpty ? 'them' : shortName(name)} on the map',
-            onTap: name.isEmpty ? null : () => _save(store, b),
-          ),
-        ]),
+            SaveBar(
+              label: had != null
+                  ? 'Show ${shortName(had.name)}'
+                  : 'Put ${name.isEmpty ? 'them' : shortName(name)} on the map',
+              onTap: name.isEmpty ? null : () => _save(store, b),
+            ),
+          ]),
+        ),
       ),
     );
   }
@@ -382,7 +397,7 @@ class FaceButton extends StatelessWidget {
                 child: Center(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: Text(shortName(person.name),
+                    child: Text(cast.short(person),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: text(15.5, weight: FontWeight.w700, color: on ? p.ground : p.ink)),

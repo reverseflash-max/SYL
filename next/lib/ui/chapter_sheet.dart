@@ -29,8 +29,10 @@ class _ChapterSheetState extends State<ChapterSheet> {
 
     void go(int c) {
       // Counts differ between editions. The book in your hands is right.
-      if (last != null && c > last) store.updateBook(b, (b) => b.chapters = c);
-      store.setChapter(b, c);
+      store.asOne(() {
+        if (last != null && c > last) store.updateBook(b, (b) => b.chapters = c);
+        store.setChapter(b, c);
+      });
       Navigator.pop(context, ChapterChoice.moved);
     }
 

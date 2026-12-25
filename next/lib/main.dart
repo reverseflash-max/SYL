@@ -2,9 +2,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'core/cast_list.dart';
 import 'core/model.dart';
 import 'core/store.dart';
 import 'ui/book_screen.dart';
+import 'ui/list_page.dart';
 import 'ui/open_book.dart';
 import 'ui/shelf_screen.dart';
 import 'ui/theme.dart';
@@ -51,6 +53,10 @@ class _SylAppState extends State<SylApp> {
 
   void _shared(String? s) {
     if (s == null || s.trim().isEmpty) return;
+    if (readCastList(s).convincing) {
+      _list(s);
+      return;
+    }
     final open = widget.store.shelf.where((b) => !b.isFinished);
     // Your own book first; a sample only if that's all there is.
     final b = open.where((b) => !b.sample).firstOrNull ?? open.firstOrNull;
@@ -58,6 +64,15 @@ class _SylAppState extends State<SylApp> {
     _nav.currentState
       ?..popUntil((r) => r.isFirst)
       ..push(MaterialPageRoute<void>(builder: (_) => BookScreen(bookId: b.id, shared: s)));
+  }
+
+  /// A whole list of characters goes to its own page, whatever is open.
+  Future<void> _list(String s) async {
+    final nav = _nav.currentState;
+    if (nav == null) return;
+    nav.popUntil((r) => r.isFirst);
+    final id = await openPage<String>(nav.overlay!.context, widget.store.freeHue, ListPage(text: s));
+    if (id != null && nav.mounted) nav.push(MaterialPageRoute<void>(builder: (_) => BookScreen(bookId: id)));
   }
 
   @override
@@ -85,7 +100,7 @@ class _SylAppState extends State<SylApp> {
                   systemNavigationBarColor: Colors.transparent,
                   systemNavigationBarIconBrightness: icons,
                 ),
-                child: OnPaper(hue: shelfHue, child: child!),
+                child: OnPaper(hue: shelfHue, child: SteadyHand(turned: _slips.turns, child: child!)),
               );
             },
             home: const Opening(child: ShelfScreen()),

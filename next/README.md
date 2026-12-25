@@ -22,6 +22,7 @@ they don't know how far you've read. Without a connection the name is enough.
 | Photograph a page | Reads it on the phone and lists the names on it |
 | Add the EPUB | Each time you finish a chapter, shows who was new in it. Never looks past it |
 | Share a passage from another app | Finds the names in it |
+| Paste, open or share a list of characters | Puts everyone on the map at once, with groups, first chapters and connections. Shows any line it couldn't read |
 
 `ui/faces_page.dart` shows which words draw what, on a live face.
 
@@ -33,6 +34,7 @@ All of that runs on the phone, without AI or a connection.
 lib/core/   no Flutter widgets in here
   model.dart        Book, Person, Tie, Note, Library (one JSON document)
   understand.dart   reads a plain sentence: people, ties, groups, deaths
+  cast_list.dart    reads a list of characters: tables, spreadsheets, notes
   names.dart        finds the names in running text
   book_text.dart    opens EPUB and text files, chapter by chapter
   looks.dart        turns words and a name into a portrait
@@ -57,6 +59,8 @@ tools/draw_art.dart    draws the icons and store graphics with the app's own cod
 - **A crowd is shown as groups first.** From far away a big map shows each group
   with its leading faces (`ui/map_plan.dart`). Come closer and everyone steps
   out to their own place.
+- **Nothing typed is lost, and every slip has an Undo.** Leaving a page halfway
+  offers to go back to it (`KeepsWords`). Changes are grouped by `store.asOne`.
 - **People stay where they are.** Someone new takes the nearest free spot.
   Anyone you drag stays put. "Tidy the map" is the only thing that rearranges
   everyone, and it can be undone.

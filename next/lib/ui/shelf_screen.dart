@@ -117,7 +117,7 @@ class _Shelf extends StatelessWidget {
 
   void _clear(BuildContext context, Store store) {
     store.removeSamples();
-    showSlip(context, 'Samples cleared away.', onUndo: store.addSamples);
+    showSlip(context, 'Samples cleared away.', onUndo: store.undo);
   }
 }
 

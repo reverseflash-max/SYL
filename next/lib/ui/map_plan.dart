@@ -47,6 +47,19 @@ class MapPlan {
       patches[e.key] = Rect.fromLTRB(box.left, box.top - 66, box.right, box.bottom);
       final who = [...e.value]..sort((a, b) => cast.weight(b).compareTo(cast.weight(a)));
       final lead = who.take(who.length < 4 ? who.length : min(3, who.length ~/ 2)).toList();
+      if (who.length > lead.length) {
+        // Whoever was added last is always in sight.
+        final latest = who.reduce((a, b) => b.metAt.isAfter(a.metAt) ? b : a);
+        if (!lead.contains(latest)) {
+          lead.last = latest;
+          who
+            ..remove(latest)
+            ..insert(lead.length - 1, latest);
+        }
+        hidden[e.key] = who.length - lead.length;
+        // Room for "and 9 more".
+        box = Rect.fromLTRB(box.left, box.top, box.right, box.bottom - 50);
+      }
       // The arrangement of the leads that lets their faces be biggest.
       var cols = 1;
       var size = 0.0;
@@ -80,6 +93,9 @@ class MapPlan {
   final Cast cast;
   final double detail;
   final Map<String, Rect> patches = {};
+
+  /// How many of each group are not shown from far away.
+  final Map<String, int> hidden = {};
   final Map<String, Stand> _stand = {};
 
   void _put(Person p, Offset home, double scale, double farScale, Offset far, bool main, double alpha) {

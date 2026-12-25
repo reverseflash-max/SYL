@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/ai.dart';
-import '../core/relations.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -54,12 +53,12 @@ class _AskSheetState extends State<AskSheet> {
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(18),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(who == null ? 'Ask about the story' : 'Ask about ${shortName(who.name)}', style: sign(28, color: p.ink)),
+          Text(who == null ? 'Ask about the story' : 'Ask about ${who.name}', style: sign(28, color: p.ink)),
           const SizedBox(height: 12),
           Field(controller: _q, hint: 'Why does nobody trust them?', action: TextInputAction.send, onSubmit: _go),
           const SizedBox(height: 8),
           Wrap(spacing: 7, runSpacing: 7, children: [
-            for (final q in [if (who != null) 'Who is ${shortName(who.name)}?', 'What happened last?', 'Who is on whose side?'])
+            for (final q in [if (who != null) 'Who is ${who.name}?', 'What happened last?', 'Who is on whose side?'])
               Pick(q, on: false, onTap: () => _go(q)),
           ]),
           const SizedBox(height: 14),

@@ -6,7 +6,6 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../core/relations.dart';
 import '../core/year.dart';
 import 'book_screen.dart';
 import 'face.dart';
@@ -44,9 +43,9 @@ class _YearScreenState extends State<YearScreen> with SingleTickerProviderStateM
       else if (y.chapters > 0)
         '${plural(y.chapters, 'chapter')} read on ${plural(y.evenings, 'evening')}.',
       if (y.dead > 0) y.dead == 1 ? 'One of them is dead.' : '${y.dead} of them are dead.',
-      if (y.knowsEveryone case final g?) '${shortName(g.person.name)} knows the most people: ${g.ties}.',
+      if (y.knowsEveryone case final g?) '${g.person.name} knows the most people: ${g.ties}.',
       if (y.mostHated case final g? when g.person.id != y.knowsEveryone?.person.id)
-        '${shortName(g.person.name)} has the most enemies: ${g.enemies}.',
+        '${g.person.name} has the most enemies: ${g.enemies}.',
     ];
     return Scaffold(
       body: SafeArea(

@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/cast.dart';
 import '../core/model.dart';
-import '../core/relations.dart';
 import '../core/store.dart';
 import 'add_person_page.dart';
 import 'ask_sheet.dart';
@@ -16,6 +15,7 @@ import 'faces_page.dart';
 import 'find_page.dart';
 import 'found_page.dart';
 import 'happened_page.dart';
+import 'list_page.dart';
 import 'map_view.dart';
 import 'person_panel.dart';
 import 'poster.dart';
@@ -96,11 +96,7 @@ class _BookScreenState extends State<BookScreen> {
     final r = await openPage<List<String>>(context, b.hue, HappenedPage(bookId: b.id, about: about));
     if (!mounted || r == null) return;
     _now();
-    if (r.isNotEmpty) {
-      _focusOn(r.first);
-    } else {
-      showSlip(context, 'Kept as a note on the chapter.');
-    }
+    if (r.isNotEmpty) _focusOn(r.first);
   }
 
   Future<void> _found(Book b, List<Newcomer> list, String title, {bool all = false}) async {
@@ -113,22 +109,26 @@ class _BookScreenState extends State<BookScreen> {
   }
 
   Future<void> _chapter(Book b) async {
-    final from = b.chapter;
+    final from = b.chapter, was = b.isFinished;
     final r = await openSheet<ChapterChoice>(context, ChapterSheet(bookId: b.id));
     if (!mounted || r == null) return;
     if (r == ChapterChoice.lookBack) return _lookBack(b);
+    // Undoing puts back a fresh copy of everything, so look the book up again.
+    b = _store.lib.book(widget.bookId) ?? b;
+    if (b.isFinished && !was) return showSlip(context, '${b.title} is finished.', onUndo: _store.undo);
     if (b.chapter < from) {
       final later = _store.cast(b).people.length - _store.cast(b, asOf: b.now).people.length;
-      if (later == 0) return;
+      if (later == 0) return showSlip(context, b.chapter == 0 ? 'Back to the beginning.' : 'Back to chapter ${b.chapter}.', onUndo: _store.undo);
       return showSlip(context, 'You met ${peopleCount(later)} after chapter ${b.now}. They stay on your map.',
           action: 'See it as it was', onUndo: () => _lookBack(b, b.now));
     }
-    if (!b.hasText || b.chapter <= from) return;
+    if (b.chapter == from) return;
+    if (!b.hasText) return showSlip(context, 'Chapter ${b.chapter} is read.', onUndo: _store.undo);
     final one = from + 1 == b.chapter;
     final list = await _store.newcomers(b, from: from + 1, upTo: b.chapter);
     if (!mounted) return;
     if (list.isEmpty) {
-      showSlip(context, 'Nobody new in ${one ? 'chapter ${b.chapter}' : 'those chapters'}.');
+      showSlip(context, 'Nobody new in ${one ? 'chapter ${b.chapter}' : 'those chapters'}.', onUndo: _store.undo);
     } else {
       await _found(b, list, one ? 'New in chapter ${b.chapter}' : 'New since chapter $from');
     }
@@ -181,6 +181,7 @@ class _BookScreenState extends State<BookScreen> {
       context,
       SheetMenu([
         ('happened', Icons.edit_sharp, 'Something happened'),
+        ('list', Icons.playlist_add_sharp, 'Bring in a list of characters'),
         if (cast.people.isNotEmpty) ('back', Icons.history_sharp, 'Look back through the chapters'),
         if (cast.people.length > 1) ('poster', Icons.ios_share_sharp, 'Share the map as a poster'),
         if (cast.people.length > 2) ('tidy', Icons.auto_fix_high_sharp, 'Tidy the map'),
@@ -193,6 +194,9 @@ class _BookScreenState extends State<BookScreen> {
     switch (pick) {
       case 'happened':
         _happened(b);
+      case 'list':
+        final id = await openPage<String>(context, b.hue, ListPage(bookId: b.id));
+        if (id != null) WidgetsBinding.instance.addPostFrameCallback((_) => _map.currentState?.fit());
       case 'back':
         _lookBack(b);
       case 'poster':
@@ -206,15 +210,21 @@ class _BookScreenState extends State<BookScreen> {
       case 'faces':
         openPage<void>(context, b.hue, const FacesPage());
       case 'book':
-        final gone = await openPage<Object>(context, b.hue, BookPage(bookId: b.id));
-        if (gone == true && mounted) Navigator.of(context).pop();
+        openPage<Object>(context, b.hue, BookPage(bookId: b.id));
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final b = StoreScope.of(context).lib.book(widget.bookId);
-    if (b == null) return const SizedBox.shrink();
+    if (b == null) {
+      // Undone, or deleted from another page: there is nothing to show here.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final route = mounted ? ModalRoute.of(context) : null;
+        if (route != null && route.isCurrent) Navigator.of(context).pop();
+      });
+      return const SizedBox.shrink();
+    }
     return OnPaper(hue: b.hue, child: Builder(builder: (context) => _screen(context, b)));
   }
 
@@ -261,7 +271,12 @@ class _BookScreenState extends State<BookScreen> {
                   }
                 },
                 onEmpty: () => linking != null ? setState(() => _linking = null) : _focusOn(null),
-                onMoved: _asOf != null ? null : _store.move,
+                onMoved: _asOf != null
+                    ? null
+                    : (x, dx, dy) {
+                        _store.move(x, dx, dy);
+                        showSlip(context, '${cast.short(x)} has moved.', onUndo: _store.undo);
+                      },
               ),
             ),
           ),
@@ -276,7 +291,7 @@ class _BookScreenState extends State<BookScreen> {
                 bottom: false,
                 child: linking != null
                     ? _LinkBar(
-                        name: shortName(linking.name),
+                        name: cast.short(linking),
                         onCancel: () => setState(() => _linking = null),
                         onNew: () {
                           setState(() => _linking = null);

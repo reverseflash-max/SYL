@@ -72,13 +72,78 @@ const _inverse = <String, String>{
   'enemy': 'enemy', 'rival': 'rival', 'nemesis': 'nemesis', 'relative': 'relative', 'family': 'family',
 };
 
+String _single(String w) {
+  if (relationNouns.containsKey(w)) return w;
+  if (w.endsWith('ies')) return '${w.substring(0, w.length - 3)}y';
+  if (w == 'wives') return 'wife';
+  return w.endsWith('s') ? w.substring(0, w.length - 1) : w;
+}
+
+bool _noun(String w) => relationNouns.containsKey(w) || w == 'nibling';
+bool _nouns(String w) => !_noun(w) && !_doings.contains(w) && relationNouns.containsKey(_single(w));
+
+/// "Sef mentors Joss" is something Sef does, not two mentors.
+const _doings = {'mentors', 'guides', 'guards', 'masters', 'captains', 'spies', 'fathers', 'mothers'};
+String _lastWord(String s) => s.trim().split(RegExp(r'\s+')).last.toLowerCase();
+bool _kin(String w) => const {TieType.family, TieType.love}.contains(relationNouns[w]);
+
+const _prepositions = {
+  'to', 'by', 'with', 'for', 'on', 'in', 'into', 'from', 'of', 'at', 'after', 'through', 'over', 'against', 'about', 'behind', 'under', 'without', //
+};
+
+/// Whether the first of the two is the one in charge, so the line's arrow
+/// points at them.
+bool firstLeads(String label) {
+  final l = label.trim().toLowerCase();
+  if (pairRoles(l) case final r?) return bossNouns.contains(_lastWord(r.$1));
+  if (bossNouns.contains(_lastWord(l))) return true;
+  return !RegExp(r'\bby\b').hasMatch(l) &&
+      RegExp(r'^(?:\w+ly )?(?:commands?|leads?|led|rules|employs?|employed|hires?|hired|trains?|trained|teaches|taught|mentors|mentored|guides|raised|owns|pays|boss of)\b').hasMatch(l);
+}
+
+/// "Mother and son": what each of the two is to the other, in order.
+(String, String)? pairRoles(String label) {
+  final halves = label.trim().split(RegExp(r'\s+and\s+', caseSensitive: false));
+  if (halves.length != 2 || halves.any((h) => h.isEmpty)) return null;
+  final x = _lastWord(halves[0]), y = _lastWord(halves[1]);
+  if (_prepositions.contains(y) || y.endsWith('s') && !_noun(y) || _phraseStart(halves[0].toLowerCase())) return null;
+  if (_noun(x) && _noun(y)) {
+    // "Friend and mentor" says two things about one person.
+    final served = relationNouns[x] == TieType.serves && relationNouns[y] == TieType.serves && bossNouns.contains(x) != bossNouns.contains(y);
+    return _kin(x) && _kin(y) || served ? (halves[0], halves[1]) : null;
+  }
+  return _noun(x) || _noun(y) ? null : (halves[0], halves[1]);
+}
+
+/// Said of both at once: "rivals", "married", "childhood friends".
+bool isMutual(String label) {
+  final l = label.trim().toLowerCase();
+  if (const {'married', 'engaged', 'related', 'in love', 'dating', 'divorced', 'separated', 'estranged', 'family'}.contains(l)) return true;
+  if (pairRoles(l) != null) return true;
+  final words = l.split(RegExp(r'[\s,;]+'));
+  if (_prepositions.contains(words.last) || _phraseStart(l) && !_nouns(words.first)) return false;
+  return words.any(_nouns);
+}
+
 /// True for "hates", "works for", "in love with": said as "a [label] b".
 bool isPhrase(String label) {
   final l = label.trim().toLowerCase();
-  if (l.isEmpty) return false;
+  if (l.isEmpty || isMutual(l)) return false;
+  final said = _said(l);
+  final last = _lastWord(said);
+  if (last != l && _prepositions.contains(last)) return true;
+  return _phraseStart(l);
+}
+
+/// "Shares records with, unaware": the part before the comma takes the name.
+String _said(String l) => l.split(RegExp(r'\s*[,;(]')).first;
+
+bool _phraseStart(String l) {
   final last = l.split(' ').last;
   if (relationNouns.containsKey(last) || last == 'nibling') return false;
-  final first = l.split(' ').first;
+  final words = l.split(' ');
+  final first = words.length > 2 && words.first.endsWith('ly') && words.first != 'family' ? words[1] : words.first;
+  if (words.length > 1 && _nouns(first)) return false;
   const starts = {
     'in', 'from', 'loyal', 'friends', 'married', 'engaged', 'afraid', 'jealous',
     'related', 'at', 'born', 'is', 'was', 'has', 'met', 'knows', 'close', 'kept',
@@ -119,7 +184,15 @@ String shortName(String name) {
     'sergeant', 'general', 'major', 'inspector', 'judge', 'black', 'white', 'red', 'green', 'blue', 'grey', 'big', 'little',
   };
   if (parts.length < 2) return name;
-  if (titles.contains(parts.first.toLowerCase().replaceAll('.', ''))) return name;
+  if (titles.contains(parts.first.toLowerCase().replaceAll('.', ''))) {
+    // "Captain Ilya Sorin" is Captain Ilya, but "Mr. Charles Bingley" isn't
+    // Mr. Charles.
+    const withFirst = {
+      'lady', 'lord', 'sir', 'captain', 'king', 'queen', 'prince', 'princess', 'uncle', 'aunt', 'father', 'mother', 'brother', 'sister', 'master', 'mistress', 'count', 'countess', //
+    };
+    final given = parts.length == 3 && withFirst.contains(parts.first.toLowerCase()) && RegExp(r'^\p{Lu}[\p{L}-]{2,}$', unicode: true).hasMatch(parts[1]);
+    return given && !commonWords.contains(parts[1].toLowerCase()) ? '${parts[0]} ${parts[1]}' : name;
+  }
   // "Black Riders" is one name, not a rider called Black.
   if (parts.every((w) => commonWords.contains(w.toLowerCase().replaceFirst(RegExp(r's$'), '')))) return name;
   if (RegExp(r'^(of|the)$').hasMatch(parts[1])) return parts.first;
@@ -131,9 +204,11 @@ String shortName(String name) {
 String tieLine(String label, {required bool meIsA, required String me, required String other}) {
   final l = label.trim();
   if (l.isEmpty) return 'Connected';
+  if (pairRoles(l) case final r?) return _cap(meIsA ? r.$2 : r.$1);
+  if (isMutual(l)) return _cap(l);
   if (isPhrase(l)) {
-    if (meIsA) return '${_cap(l)} ${shortName(other)}';
-    return '${shortName(other)} ${_low(l)} ${shortName(me)}';
+    if (!meIsA) return tieSentence(l, other, me);
+    return _theirs(l) ? _cap(l) : _cap(_with(l, other));
   }
   // A noun: a is b's label.
   if (!meIsA) return _cap(l);
@@ -141,20 +216,63 @@ String tieLine(String label, {required bool meIsA, required String me, required 
   if (inv != null) {
     return _cap(inv == 'nibling' ? 'niece or nephew' : inv);
   }
-  return '${shortName(me)} is their $l';
+  return '$me is their $l';
 }
 
-String _low(String l) => switch (l.split(' ').first.toLowerCase()) {
-      'in' || 'loyal' || 'friends' || 'married' || 'engaged' || 'afraid' || 'jealous' ||
-      'related' || 'at' || 'from' || 'born' || 'close' || 'part' || 'on' => 'is $l',
-      _ => l,
-    };
+const _being = {
+  'in', 'loyal', 'friends', 'married', 'engaged', 'afraid', 'jealous', 'related', 'at', 'from', 'born', 'close', 'part', //
+  'on', 'betrothed', 'devoted', 'indebted', 'sworn', 'promised', 'allied', 'bound', 'opposed', 'paid', 'owed', 'same', 'kept',
+  'raised', 'taught', 'trained', 'forged', 'hired', 'employed', 'adopted', 'hunted', 'haunted', 'obsessed',
+};
+
+String _low(String l) {
+  final words = l.toLowerCase().split(' ');
+  final w = words.length > 1 && words.first.endsWith('ly') ? words[1] : words.first;
+  if (words.length > 1 && w == 'kept' && !words.contains('by')) return l;
+  final by = _lastWord(_said(l)) == 'by';
+  const doing = {'raised', 'taught', 'trained', 'forged', 'hired', 'employed', 'adopted', 'hunted', 'haunted', 'paid', 'kept'};
+  if (_being.contains(w) && (by || !doing.contains(w)) || by && w.endsWith('ed') || _noun(w)) return 'is $l';
+  return l;
+}
+
+/// "Makes bottles for her paints" is a whole sentence already, and nobody
+/// can tell whose paints.
+bool _theirs(String l) => RegExp(r'\b(his|her|their)\s+\w', caseSensitive: false).hasMatch(l);
+
+/// The phrase with the name where it belongs.
+String _with(String l, String b) {
+  final m = RegExp(r'^(.+?)(\s*[,;(].*)?$').firstMatch(l)!;
+  final head = m[1]!, tail = m[2] ?? '';
+  final end = RegExp(r'\b(him|her|them)$', caseSensitive: false);
+  return end.hasMatch(head) ? '${head.replaceFirst(end, b)}$tail' : '$head $b$tail';
+}
 
 /// The whole tie as a sentence: "Vin is Reen's sister", "Vin hates Camon".
 String tieSentence(String label, String a, String b) {
   final l = label.trim();
   if (l.isEmpty) return '$a and $b know each other';
-  if (isPhrase(l)) return '$a ${_low(l)} $b';
-  if (l == 'family') return '$a and $b are family';
+  if (isMutual(l)) return '$a and $b are ${_noun(l.toLowerCase()) && l != 'family' ? '${l}s' : l}';
+  if (isPhrase(l)) return _theirs(l) ? '$a and $b: $l' : '$a ${_with(_low(l), b)}';
   return "$a is $b's $l";
+}
+
+/// The kind of line for words SYL was given, such as "uncle and nephew",
+/// "is owed money by" or "duelling rivals".
+TieType tieTypeFor(String label) {
+  final l = label.toLowerCase();
+  bool has(String p) => RegExp('\\b(?:$p)\\b').hasMatch(l);
+  if (has(r"hat(?:es|ed)|despises?|distrusts?|betray(?:s|ed)|kill(?:s|ed)|murder(?:s|ed)|fears?|afraid|blackmails?|spies on|spying on|hunts?|threatens?|fights?|fought|enem(?:y|ies)|rivals?|nemesis|against|jealous|captured|feud|suspects?")) {
+    return TieType.enemy;
+  }
+  if (has(r'married|marries|betrothed|engaged|loves?|loved|in love|crush|dating|affair|courting|divorced')) return TieType.love;
+  for (final w in l.split(RegExp(r"[^\p{L}']+", unicode: true))) {
+    final t = relationNouns[_single(w)];
+    if (t != null) return t;
+  }
+  if (has(r'(?:grand|great|step|half|foster)[- ]?\w+|related|kin|raised|adopted|born')) return TieType.family;
+  if (has(r'commands?|leads?|rules|employs?|hires?|serves?|obeys|reports to|loyal to|trains?|trained|teaches|taught|mentors?|follows|guards|paid by|sworn to|\w+s for')) {
+    return TieType.serves;
+  }
+  if (has(r'trusts?|confides|helps?|helped|protects?|saves?|saved|likes?|\w+s with|close to|allied')) return TieType.friend;
+  return TieType.met;
 }

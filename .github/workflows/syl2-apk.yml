@@ -131,7 +131,14 @@ jobs:
           target: google_apis
           profile: pixel_6
           working-directory: next
-          script: flutter drive --driver=test_driver/integration_test.dart --target=integration_test/phone_test.dart
+          script: |
+            flutter drive --driver=test_driver/integration_test.dart --target=integration_test/phone_test.dart
+            timeout 900 flutter drive --profile --driver=test_driver/integration_test.dart --target=integration_test/smooth_test.dart > smooth.txt 2>&1 || true
+      # Slow frames on a shared machine say little, so this informs and never fails.
+      - name: How long frames took with 84 people on the map
+        if: always()
+        run: |
+          grep -o 'SMOOTH.*' smooth.txt | sort -u | sed 's/^/::notice title=Frames::/' || (echo '::notice title=Frames::no timings'; tail -40 smooth.txt)
       - uses: actions/upload-artifact@v4
         if: always()
         with:

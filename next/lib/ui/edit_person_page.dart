@@ -1,8 +1,8 @@
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/looks.dart';
 import '../core/model.dart';
-import '../core/relations.dart';
 import '../core/understand.dart';
 import 'add_person_page.dart' show kindName;
 import 'chapter_sheet.dart';
@@ -13,11 +13,16 @@ import 'theme.dart';
 import 'widgets.dart';
 
 class EditPersonPage extends StatefulWidget {
-  const EditPersonPage({super.key, required this.bookId, required this.personId});
+  const EditPersonPage({super.key, required this.bookId, required this.personId, this.half});
   final String bookId, personId;
+
+  /// Half changed, then left.
+  final HalfEdit? half;
   @override
   State<EditPersonPage> createState() => _EditPersonPageState();
 }
+
+typedef HalfEdit = ({String name, String aka, String about, String group, Map<String, int> look, Kind kind, int? died, int met});
 
 class _EditPersonPageState extends State<EditPersonPage> {
   final _name = TextEditingController(), _aka = TextEditingController();
@@ -43,10 +48,30 @@ class _EditPersonPageState extends State<EditPersonPage> {
     _kind = x.kind;
     _died = x.diedChapter;
     _met = x.chapter;
-    for (final c in [_name, _about, _group]) {
+    _was = _now;
+    if (widget.half case final h?) {
+      _name.text = h.name;
+      _aka.text = h.aka;
+      _about.text = h.about;
+      _group.text = h.group;
+      _look = {...h.look};
+      _kind = h.kind;
+      _died = h.died;
+      _met = h.met;
+    }
+    for (final c in [_name, _aka, _about, _group]) {
       c.addListener(() => setState(() {}));
     }
   }
+
+  HalfEdit get _now => (
+        name: _name.text, aka: _aka.text, about: _about.text, group: _group.text, look: {..._look}, kind: _kind, died: _died, met: _met, //
+      );
+  late HalfEdit _was;
+  bool get _changed =>
+      (_now.name, _now.aka, _now.about, _now.group, _now.kind, _now.died, _now.met) !=
+          (_was.name, _was.aka, _was.about, _was.group, _was.kind, _was.died, _was.met) ||
+      !mapEquals(_look, _was.look);
 
   @override
   void dispose() {
@@ -107,122 +132,129 @@ class _EditPersonPageState extends State<EditPersonPage> {
     void save() {
       final name = tidyName(_name.text);
       final about = _about.text.trim(), before = x.about;
-      store.updatePerson(x, (x) => x
-        ..name = name
-        ..aliases = [for (final a in _aka.text.split(',')) if (a.trim().isNotEmpty) a.trim()]
-        ..about = about
-        ..group = _group.text.trim()
-        ..look = _look
-        ..kind = _kind
-        ..chapter = _met
-        ..diedBook = _died == null ? null : (x.diedBook ?? b.id)
-        ..diedChapter = _died);
-      if (about != before && about.isNotEmpty) {
-        // Only ties to people already here: editing shouldn't add strangers.
-        final r = store.read(b, about, subject: name, subjectId: x.id);
-        store.saveReading(b, r, subject: x, skip: {for (final w in r.people.skip(1)) if (w.isNew) w});
-      }
+      store.asOne(() {
+        store.updatePerson(x, (x) => x
+          ..name = name
+          ..aliases = [for (final a in _aka.text.split(',')) if (a.trim().isNotEmpty) a.trim()]
+          ..about = about
+          ..group = _group.text.trim()
+          ..look = _look
+          ..kind = _kind
+          ..chapter = _met
+          ..diedBook = _died == null ? null : (x.diedBook ?? b.id)
+          ..diedChapter = _died);
+        if (about != before && about.isNotEmpty) {
+          // Only ties to people already here: editing shouldn't add strangers.
+          final r = store.read(b, about, subject: name, subjectId: x.id);
+          store.saveReading(b, r, subject: x, skip: {for (final w in r.people.skip(1)) if (w.isNew) w});
+        }
+      });
+      if (_changed) showSlip(context, '$name is changed.', onUndo: store.undo);
       Navigator.pop(context);
     }
 
-    return Scaffold(
-      body: SafeArea(
-        child: Column(children: [
-          PageTop('Edit ${shortName(x.name)}', close: true),
-          Expanded(
-            child: Narrow(
-              fill: true,
-              child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
-                Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  Face(l, kind: _kind, size: 112),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Field(controller: _name, label: 'Name', style: sign(28, color: p.ink), caps: TextCapitalization.words),
-                  ),
-                ]),
-                const SizedBox(height: 14),
-                Field(controller: _about, label: 'Who they are', hint: 'old wizard, grey beard, knows more than he says', lines: 2),
-                if (_kind == Kind.person)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 10)),
-                      onPressed: () async {
-                        final r = await openPage<FaceWords>(context, b.hue,
-                            FacesPage(name: tidyName(_name.text), words: _about.text, look: _look, forSomeone: true));
-                        if (r == null || !mounted) return;
-                        setState(() => _look = {...r.look});
-                        _about.text = r.words;
-                      },
-                      icon: Icon(Icons.face_sharp, color: p.ink),
-                      label: Text('See which words draw what', style: sign(20, color: p.ink)),
+    return KeepsWords(
+      typed: _changed,
+      again: () => EditPersonPage(bookId: widget.bookId, personId: widget.personId, half: _now),
+      child: Scaffold(
+        body: SafeArea(
+          child: Column(children: [
+            PageTop('Edit ${cast.short(x)}', close: true),
+            Expanded(
+              child: Narrow(
+                fill: true,
+                child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
+                  Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    Face(l, kind: _kind, size: 112),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Field(controller: _name, label: 'Name', style: sign(28, color: p.ink), caps: TextCapitalization.words),
                     ),
-                  ),
-                const SizedBox(height: 14),
-                Field(controller: _aka, label: 'Other names', hint: 'Strider, Aragorn', caps: TextCapitalization.words),
-                const SizedBox(height: 14),
-                Field(controller: _group, label: 'Belongs with', hint: "Kelsier's crew"),
-                if (groups.isNotEmpty) ...[
-                  const SizedBox(height: 7),
-                  Wrap(spacing: 7, runSpacing: 7, children: [
-                    for (final g in groups) Pick(g, on: false, onTap: () => _group.text = g),
                   ]),
-                ],
-                const SizedBox(height: 16),
-                Wrap(spacing: 7, runSpacing: 7, children: [
-                  for (final k in Kind.values) Pick(kindName(k), on: _kind == k, onTap: () => setState(() => _kind = k)),
-                ]),
-                const SizedBox(height: 12),
-                Wrap(spacing: 7, runSpacing: 7, children: [
-                  Pick('Met in chapter $_met', on: false, onTap: () async {
-                    final c = await openSheet<int>(context, ChapterPicker(book: b, value: _met));
-                    if (c != null) setState(() => _met = c);
-                  }),
-                  if (_kind == Kind.person)
-                    Pick(_died == null ? 'Alive, as far as you know' : 'Died in chapter $_died', on: _died != null, onTap: () async {
-                      if (_died != null) return setState(() => _died = null);
-                      final c = await openSheet<int>(context, ChapterPicker(book: b, value: b.now));
-                      if (c != null) setState(() => _died = c);
-                    }),
-                ]),
-                if (_kind == Kind.person) ...[
-                  _part('Hair', 'hair', const ['Bald', 'Cropped', 'Side parting', 'Bob', 'Long', 'Curls', 'Bun', 'Spikes', 'Braids', 'Fringe', 'Waves'], l.hair.index),
-                  _part('Hair colour', 'hairColor', hairNames, l.hairColor),
-                  _part('Skin', 'skin', skinNames, l.skin),
-                  _part('Beard', 'beard', const ['None', 'Stubble', 'Beard', 'Long beard', 'Moustache', 'Goatee'], l.beard.index),
-                  _part('On their head', 'head', const ['Nothing', 'Crown', 'Pointed hat', 'Hood', 'Helmet', 'Cap', 'Top hat', 'Bonnet', 'Circlet'], l.head.index),
-                  _part('Something else', 'extra', const ['Nothing', 'Glasses', 'Eyepatch', 'Scar', 'Mask'], l.extra.index),
-                  _part('Face', 'shape', const ['Oval', 'Round', 'Long', 'Square', 'Heart'], l.shape.index),
-                  _part('Clothes', 'clothes', const ['Teal', 'Red', 'Gold', 'Green', 'Plum', 'Black'], l.clothes),
-                ] else
-                  _part('Picture', 'sign', [for (final s in Sign.values) s.name], l.sign.index),
-                if (_look.isNotEmpty) ...[
                   const SizedBox(height: 14),
-                  Slab('Draw from the words again', size: 19, onTap: () => setState(() => _look = {})),
-                ],
-                const SizedBox(height: 26),
-                Slab('Same person as someone else', size: 19, onTap: () async {
-                  final nav = Navigator.of(context);
-                  final id = await openPage<String>(
-                      context, b.hue, FindPage(bookId: b.id, title: 'Same person as', except: {x.id}));
-                  final other = store.lib.person(id);
-                  if (other == null || !context.mounted) return;
-                  store.merge(x, other);
-                  showSlip(context, '${other.name} and ${x.name} are one person now.', onUndo: store.undo);
-                  nav.pop();
-                }),
-                const SizedBox(height: 8),
-                Slab('Take ${shortName(x.name)} off the map', size: 19, ink: p.enemy, onTap: () {
-                  final nav = Navigator.of(context);
-                  store.deletePerson(x);
-                  showSlip(context, '${x.name} is off the map.', onUndo: store.undo);
-                  nav.pop();
-                }),
-              ]),
+                  Field(controller: _about, label: 'Who they are', hint: 'old wizard, grey beard, knows more than he says', lines: 2),
+                  if (_kind == Kind.person)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 10)),
+                        onPressed: () async {
+                          final r = await openPage<FaceWords>(context, b.hue,
+                              FacesPage(name: tidyName(_name.text), words: _about.text, look: _look, forSomeone: true));
+                          if (r == null || !mounted) return;
+                          setState(() => _look = {...r.look});
+                          _about.text = r.words;
+                        },
+                        icon: Icon(Icons.face_sharp, color: p.ink),
+                        label: Text('See which words draw what', style: sign(20, color: p.ink)),
+                      ),
+                    ),
+                  const SizedBox(height: 14),
+                  Field(controller: _aka, label: 'Other names', hint: 'Strider, Aragorn', caps: TextCapitalization.words),
+                  const SizedBox(height: 14),
+                  Field(controller: _group, label: 'Belongs with', hint: "Kelsier's crew"),
+                  if (groups.isNotEmpty) ...[
+                    const SizedBox(height: 7),
+                    Wrap(spacing: 7, runSpacing: 7, children: [
+                      for (final g in groups) Pick(g, on: false, onTap: () => _group.text = g),
+                    ]),
+                  ],
+                  const SizedBox(height: 16),
+                  Wrap(spacing: 7, runSpacing: 7, children: [
+                    for (final k in Kind.values) Pick(kindName(k), on: _kind == k, onTap: () => setState(() => _kind = k)),
+                  ]),
+                  const SizedBox(height: 12),
+                  Wrap(spacing: 7, runSpacing: 7, children: [
+                    Pick('Met in chapter $_met', on: false, onTap: () async {
+                      final c = await openSheet<int>(context, ChapterPicker(book: b, value: _met));
+                      if (c != null) setState(() => _met = c);
+                    }),
+                    if (_kind == Kind.person)
+                      Pick(_died == null ? 'Alive, as far as you know' : 'Died in chapter $_died', on: _died != null, onTap: () async {
+                        if (_died != null) return setState(() => _died = null);
+                        final c = await openSheet<int>(context, ChapterPicker(book: b, value: b.now));
+                        if (c != null) setState(() => _died = c);
+                      }),
+                  ]),
+                  if (_kind == Kind.person) ...[
+                    _part('Hair', 'hair', const ['Bald', 'Cropped', 'Side parting', 'Bob', 'Long', 'Curls', 'Bun', 'Spikes', 'Braids', 'Fringe', 'Waves'], l.hair.index),
+                    _part('Hair colour', 'hairColor', hairNames, l.hairColor),
+                    _part('Skin', 'skin', skinNames, l.skin),
+                    _part('Beard', 'beard', const ['None', 'Stubble', 'Beard', 'Long beard', 'Moustache', 'Goatee'], l.beard.index),
+                    _part('On their head', 'head', const ['Nothing', 'Crown', 'Pointed hat', 'Hood', 'Helmet', 'Cap', 'Top hat', 'Bonnet', 'Circlet'], l.head.index),
+                    _part('Something else', 'extra', const ['Nothing', 'Glasses', 'Eyepatch', 'Scar', 'Mask'], l.extra.index),
+                    _part('Face', 'shape', const ['Oval', 'Round', 'Long', 'Square', 'Heart'], l.shape.index),
+                    _part('Clothes', 'clothes', const ['Teal', 'Red', 'Gold', 'Green', 'Plum', 'Black'], l.clothes),
+                  ] else
+                    _part('Picture', 'sign', [for (final s in Sign.values) s.name], l.sign.index),
+                  if (_look.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    Slab('Draw from the words again', size: 19, onTap: () => setState(() => _look = {})),
+                  ],
+                  const SizedBox(height: 26),
+                  Slab('Same person as someone else', size: 19, onTap: () async {
+                    final nav = Navigator.of(context);
+                    final id = await openPage<String>(
+                        context, b.hue, FindPage(bookId: b.id, title: 'Same person as', except: {x.id}));
+                    final other = store.lib.person(id);
+                    if (other == null || !context.mounted) return;
+                    store.merge(x, other);
+                    showSlip(context, '${other.name} and ${x.name} are one person now.', onUndo: store.undo);
+                    nav.pop();
+                  }),
+                  const SizedBox(height: 8),
+                  Slab('Take ${cast.short(x)} off the map', size: 19, ink: p.enemy, onTap: () {
+                    final nav = Navigator.of(context);
+                    store.deletePerson(x);
+                    showSlip(context, '${x.name} is off the map.', onUndo: store.undo);
+                    nav.pop();
+                  }),
+                ]),
+              ),
             ),
-          ),
-          SaveBar(label: 'Save', onTap: tidyName(_name.text).isEmpty ? null : save),
-        ]),
+            SaveBar(label: 'Save', onTap: tidyName(_name.text).isEmpty ? null : save),
+          ]),
+        ),
       ),
     );
   }

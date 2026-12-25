@@ -100,6 +100,7 @@ class StoryPage extends StatelessWidget {
 
   Widget _chapter(BuildContext context, Book b, Cast cast, _Chapter c) {
     final p = Paper.of(context);
+    String short(String id) => switch (cast.person(id)) { final x? => cast.short(x), _ => '?' };
     final name = b.chapterName(c.n);
     return Padding(
       padding: const EdgeInsets.only(bottom: 26),
@@ -132,7 +133,7 @@ class StoryPage extends StatelessWidget {
                     child: Column(children: [
                       const SizedBox(height: 6),
                       Face(cast.look(x), kind: x.kind, size: 62, edge: p.field),
-                      Text(shortName(x.name),
+                      Text(cast.short(x),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: text(15.5, weight: FontWeight.w700, color: p.ink)),
@@ -150,7 +151,7 @@ class StoryPage extends StatelessWidget {
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                    '${changed ? 'Now ' : ''}${tieSentence(s.label, shortName(cast.person(tie.a)?.name ?? '?'), shortName(cast.person(tie.b)?.name ?? '?'))}',
+                    '${changed ? 'Now ' : ''}${tieSentence(s.label, short(tie.a), short(tie.b))}',
                     style: text(18, weight: FontWeight.w700, color: p.tie(s.type))),
               ),
             ]),

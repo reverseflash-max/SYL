@@ -14,7 +14,7 @@ import 'theme.dart';
 import 'widgets.dart';
 
 class HappenedPage extends StatefulWidget {
-  const HappenedPage({super.key, required this.bookId, this.about, this.noteId});
+  const HappenedPage({super.key, required this.bookId, this.about, this.noteId, this.half});
   final String bookId;
 
   /// Opened from someone's panel: it's about them unless it says otherwise.
@@ -22,6 +22,9 @@ class HappenedPage extends StatefulWidget {
 
   /// Changing an earlier line.
   final String? noteId;
+
+  /// Half written, then left.
+  final ({String text, int? chapter, Set<String> skip, Set<String> skipTies})? half;
   @override
   State<HappenedPage> createState() => _HappenedPageState();
 }
@@ -42,6 +45,12 @@ class _HappenedPageState extends State<HappenedPage> {
     if (n != null) {
       _text.text = n.text;
       _chapter = n.chapter;
+    }
+    if (widget.half case final h?) {
+      _text.text = h.text;
+      _chapter = h.chapter;
+      _skip.addAll(h.skip);
+      _skipTies.addAll(h.skipTies);
     }
     _text.addListener(() => setState(() {}));
   }
@@ -79,7 +88,8 @@ class _HappenedPageState extends State<HappenedPage> {
 
     void save() {
       if (editing != null) {
-        store.updateNote(editing, raw, chapter: ch);
+        store.asOne(() => store.updateNote(editing, raw, chapter: ch));
+        showSlip(context, 'Changed.', onUndo: store.undo);
         return Navigator.pop(context, <String>[...editing.people]);
       }
       final all = store.saveReading(b, r,
@@ -87,72 +97,87 @@ class _HappenedPageState extends State<HappenedPage> {
           chapter: ch,
           skip: {for (final w in r.people) if (_skip.contains(w.name)) w},
           skipTies: {for (final t in r.ties) if (_skipTies.contains(_key(t))) t});
+      final kept = [for (final w in all) w.name];
+      showSlip(
+          context,
+          switch (kept.length) {
+            0 => 'Kept as a note on the chapter.',
+            1 => 'Kept with ${kept[0]}.',
+            2 => 'Kept with ${kept[0]} and ${kept[1]}.',
+            _ => 'Kept with ${kept[0]}, ${kept[1]} and ${kept.length - 2} more.',
+          },
+          onUndo: store.undo);
       Navigator.pop(context, <String>[?(about ?? all.firstOrNull)?.id]);
     }
 
-    return Scaffold(
-      body: SafeArea(
-        child: Column(children: [
-          PageTop(editing != null ? 'Change this line' : 'What happened?', close: true, actions: [
-            TextButton(
-              onPressed: () async {
-                final c = await openSheet<int>(context, ChapterPicker(book: b, value: ch));
-                if (c != null) setState(() => _chapter = c);
-              },
-              child: Text('Chapter $ch', style: sign(20, color: p.ink)),
-            ),
-          ]),
-          Expanded(
-            child: Narrow(
-              fill: true,
-              child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
-                Field(
-                  controller: _text,
-                  hint: about != null
-                      ? 'Something about ${shortName(about.name)}'
-                      : "vin joins kelsier's crew and doesn't trust dockson",
-                  lines: 3,
-                  autofocus: true,
-                  style: text(23, color: p.ink),
-                ),
-                const SizedBox(height: 14),
-                if (raw.isEmpty)
-                  Text(
-                      "Type it the way you'd text it. No symbols, no capitals needed. SYL works out who's in it and what changed between them.",
-                      style: text(18.5, color: p.ink))
-                else if (people.isEmpty)
-                  Text('No names in it yet. It will be kept as a note on the chapter.',
-                      style: text(18.5, color: p.ink))
-                else if (editing == null) ...[
-                  Wrap(spacing: 8, runSpacing: 8, children: [
-                    for (final w in people)
-                      _WhoCard(
-                        who: w,
-                        look: cast.person(w.id ?? '') is Person
-                            ? cast.look(cast.person(w.id!)!)
-                            : buildLook(w.name, w.kind, '', const {}, dead: w.died),
-                        out: _skip.contains(w.name),
-                        onTap: () => _flip(_skip, w.name),
-                        onKind: w.isNew ? () => setState(() => _kinds[w.name] = Kind.values[(w.kind.index + 1) % 3]) : null,
-                      ),
-                  ]),
+    return KeepsWords(
+      typed: raw.isNotEmpty && raw != editing?.text.trim(),
+      again: () => HappenedPage(
+          bookId: widget.bookId, about: widget.about, noteId: widget.noteId, half: (text: _text.text, chapter: _chapter, skip: _skip, skipTies: _skipTies)),
+      child: Scaffold(
+        body: SafeArea(
+          child: Column(children: [
+            PageTop(editing != null ? 'Change this line' : 'What happened?', close: true, actions: [
+              TextButton(
+                onPressed: () async {
+                  final c = await openSheet<int>(context, ChapterPicker(book: b, value: ch));
+                  if (c != null) setState(() => _chapter = c);
+                },
+                child: Text('Chapter $ch', style: sign(20, color: p.ink)),
+              ),
+            ]),
+            Expanded(
+              child: Narrow(
+                fill: true,
+                child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
+                  Field(
+                    controller: _text,
+                    hint: about != null
+                        ? 'Something about ${cast.short(about)}'
+                        : "vin joins kelsier's crew and doesn't trust dockson",
+                    lines: 3,
+                    autofocus: true,
+                    style: text(23, color: p.ink),
+                  ),
                   const SizedBox(height: 14),
-                  for (final t in r.ties)
-                    _line(TieLine(t.type), tieSentence(t.label, t.a.name, t.b.name),
-                        out: _skipTies.contains(_key(t)) || _skip.contains(t.a.name) || _skip.contains(t.b.name),
-                        onTap: () => _flip(_skipTies, _key(t))),
-                  for (final a in r.aliases)
-                    _line(Icon(Icons.drive_file_rename_outline_sharp, color: p.ink), '${a.who.name} is also called ${a.name}'),
-                  for (final w in people)
-                    if (w.died) _line(Icon(Icons.close_sharp, color: p.ink), '${w.name} is dead'),
-                  for (final g in {for (final w in people) if (w.group != null) w.group!})
-                    _line(Icon(Icons.groups_sharp, color: p.ink), '$g gets its own patch of the map'),
-                ],
-              ]),
+                  if (raw.isEmpty)
+                    Text(
+                        "Type it the way you'd text it. No symbols, no capitals needed. SYL works out who's in it and what changed between them.",
+                        style: text(18.5, color: p.ink))
+                  else if (people.isEmpty)
+                    Text('No names in it yet. It will be kept as a note on the chapter.',
+                        style: text(18.5, color: p.ink))
+                  else if (editing == null) ...[
+                    Wrap(spacing: 8, runSpacing: 8, children: [
+                      for (final w in people)
+                        _WhoCard(
+                          who: w,
+                          look: cast.person(w.id ?? '') is Person
+                              ? cast.look(cast.person(w.id!)!)
+                              : buildLook(w.name, w.kind, '', const {}, dead: w.died),
+                          out: _skip.contains(w.name),
+                          onTap: () => _flip(_skip, w.name),
+                          onKind: w.isNew ? () => setState(() => _kinds[w.name] = Kind.values[(w.kind.index + 1) % 3]) : null,
+                        ),
+                    ]),
+                    const SizedBox(height: 14),
+                    for (final t in r.ties)
+                      _line(TieLine(t.type), tieSentence(t.label, t.a.name, t.b.name),
+                          out: _skipTies.contains(_key(t)) || _skip.contains(t.a.name) || _skip.contains(t.b.name),
+                          onTap: () => _flip(_skipTies, _key(t))),
+                    for (final a in r.aliases)
+                      _line(Icon(Icons.drive_file_rename_outline_sharp, color: p.ink), '${a.who.name} is also called ${a.name}'),
+                    for (final w in people)
+                      if (w.died) _line(Icon(Icons.close_sharp, color: p.ink), '${w.name} is dead'),
+                    for (final g in {for (final w in people) if (w.group != null) w.group!})
+                      _line(Icon(Icons.groups_sharp, color: p.ink), '$g gets its own patch of the map'),
+                  ],
+                ]),
+              ),
             ),
-          ),
-          SaveBar(label: editing != null ? 'Save' : 'Put it on the map', onTap: raw.isEmpty ? null : save),
-        ]),
+            SaveBar(label: editing != null ? 'Save' : 'Put it on the map', onTap: raw.isEmpty ? null : save),
+          ]),
+        ),
       ),
     );
   }

@@ -105,12 +105,12 @@ class PersonPanel extends StatelessWidget {
                   const SizedBox(height: 14),
                   for (final t in ties) _tie(context, t),
                   if (ties.isEmpty)
-                    Text('Nobody is connected to ${shortName(me.name)} yet.', style: text(18, color: p.soft)),
+                    Text('Nobody is connected to ${cast.short(me)} yet.', style: text(18, color: p.soft)),
                   if (notes.isNotEmpty) const SizedBox(height: 14),
                   for (final n in notes) _note(context, n),
                   if (store.lib.settings.aiReady && !past) ...[
                     const SizedBox(height: 14),
-                    Slab('Ask about ${shortName(me.name)}',
+                    Slab('Ask about ${cast.short(me)}',
                         size: 19, onTap: () => openSheet<void>(context, AskSheet(bookId: b.id, personId: me.id))),
                   ],
                 ],
@@ -128,7 +128,7 @@ class PersonPanel extends StatelessWidget {
     if (o == null) return const SizedBox.shrink();
     String line(TieState s) => s.label == 'seen with'
         ? 'Often in the same scenes'
-        : tieLine(s.label, meIsA: t.tie.a == person.id, me: person.name, other: o.name);
+        : tieLine(s.label, meIsA: t.tie.a == person.id, me: cast.short(person), other: cast.short(o));
     final chain = [...t.before, t.now];
     return InkWell(
       onTap: () => onOther(o.id),
