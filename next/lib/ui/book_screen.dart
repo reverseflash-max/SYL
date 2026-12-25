@@ -117,6 +117,12 @@ class _BookScreenState extends State<BookScreen> {
     final r = await openSheet<ChapterChoice>(context, ChapterSheet(bookId: b.id));
     if (!mounted || r == null) return;
     if (r == ChapterChoice.lookBack) return _lookBack(b);
+    if (b.chapter < from) {
+      final later = _store.cast(b).people.length - _store.cast(b, asOf: b.now).people.length;
+      if (later == 0) return;
+      return showSlip(context, 'You met ${peopleCount(later)} after chapter ${b.now}. They stay on your map.',
+          action: 'See it as it was', onUndo: () => _lookBack(b, b.now));
+    }
     if (!b.hasText || b.chapter <= from) return;
     final one = from + 1 == b.chapter;
     final list = await _store.newcomers(b, from: from + 1, upTo: b.chapter);
@@ -133,7 +139,6 @@ class _BookScreenState extends State<BookScreen> {
       _focus = null;
       _asOf = at ?? _store.cast(b).lastChapter.clamp(1, 9999);
     });
-    _map.currentState?.fit();
   }
 
   Future<void> _story(Book b) async {

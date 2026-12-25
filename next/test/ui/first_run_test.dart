@@ -261,4 +261,76 @@ void main() {
     expect(b.chapters, 40);
     expect(t.takeException(), isNull);
   });
+
+  testWidgets('a message stays with its screen', (t) async {
+    final s = await start(t, const Size(390, 800), 1, Dark.never);
+    await t.tap(find.text('The Fellowship of the Ring').last);
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('More'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Tidy the map'));
+    await t.pump(const Duration(milliseconds: 900));
+    expect(find.text('Everyone has a new place.'), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(find.text('Everyone has a new place.'), findsNothing);
+    await t.pumpAndSettle();
+
+    // One shown as its page closes belongs to the screen underneath.
+    final b = s.addBook(title: 'Gone Soon');
+    await t.pumpAndSettle();
+    await t.tap(find.text('Gone Soon').last);
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('More'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Book details'));
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(slab('Delete this book and its map'), 200,
+        scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first);
+    await t.tap(slab('Delete this book and its map'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 800));
+    expect(find.text('Gone Soon is gone.'), findsOneWidget);
+    await t.tap(find.text('Undo'));
+    await t.pumpAndSettle();
+    expect(s.lib.book(b.id), isNotNull);
+  });
+
+  testWidgets('the same book twice', (t) async {
+    final s = await start(t, const Size(390, 800), 1, Dark.never);
+    final a = s.addBook(title: 'Red Rising', chapter: 3), b = s.addBook(title: 'Red rising!', chapter: 9, author: 'Pierce Brown');
+    final darrow = s.addPerson(a, 'Darrow', about: 'a miner'), eo = s.addPerson(a, 'Eo');
+    final twin = s.addPerson(b, 'Darrow', about: 'red hair'), mustang = s.addPerson(b, 'Mustang');
+    s.connect(a, darrow, eo, TieType.love, 'husband');
+    s.connect(b, twin, mustang, TieType.friend, 'friend');
+    s.addPerson(a, 'Sevro');
+    expect(s.sameBook('RED RISING', except: a.id), b);
+
+    final keep = s.joinBooks(b, a);
+    expect(s.lib.books.where((x) => x.title.toLowerCase().startsWith('red rising')), [keep]);
+    expect(keep.chapter, 9);
+    expect(keep.author, 'Pierce Brown');
+    final cast = s.cast(keep);
+    expect(cast.people.map((p) => p.name).toSet(), {'Darrow', 'Eo', 'Mustang', 'Sevro'});
+    final d = cast.people.singleWhere((p) => p.name == 'Darrow');
+    expect(d.about, allOf(contains('miner'), contains('red hair')));
+    expect(cast.tiesOf(d.id).length, 2);
+    s.undo();
+    expect(s.lib.books.where((x) => x.title.toLowerCase().startsWith('red rising')).length, 2);
+    expect(s.lib.people.where((p) => p.name == 'Darrow').length, 2);
+
+    // Adding it again opens the one you have.
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(slab('Add a book'), 200, scrollable: find.byType(Scrollable).first);
+    await t.pumpAndSettle();
+    await t.tap(slab('Add a book'));
+    await t.pumpAndSettle();
+    final n = s.lib.books.length;
+    await t.enterText(field('Title'), 'red rising');
+    await t.pumpAndSettle();
+    await t.tap(slab('Open it'));
+    await t.pumpAndSettle();
+    expect(s.lib.books.length, n);
+    expect(find.byType(MapView), findsOneWidget);
+  });
 }

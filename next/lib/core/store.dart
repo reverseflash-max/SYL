@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
@@ -296,6 +297,68 @@ class Store extends ChangeNotifier {
       }
     }
     _changed();
+  }
+
+  static String _bare(String t) => t.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
+
+  /// A book of the reader's own that is already called this.
+  Book? sameBook(String title, {String? except}) {
+    final t = _bare(title);
+    if (t.isEmpty) return null;
+    return lib.books.where((b) => b.id != except && !b.sample && _bare(b.title) == t).firstOrNull;
+  }
+
+  /// The same book is on the shelf twice: everything from both goes on one
+  /// map. Returns the one that stays.
+  Book joinBooks(Book a, Book b) {
+    _remember();
+    final before = _before;
+    int size(Book x) => (x.hasText ? 100000 : 0) + lib.people.where((p) => p.bookId == x.id).length;
+    final keep = size(b) > size(a) ? b : a, gone = identical(keep, a) ? b : a;
+    final here = [for (final p in lib.people) if (p.world == keep.world) p];
+    final moved = [for (final p in lib.people) if (p.bookId == gone.id) p];
+    final now = DateTime.now();
+    for (final p in moved) {
+      p
+        ..bookId = keep.id
+        ..world = keep.world
+        ..x = null
+        ..y = null
+        ..pinned = false
+        ..editedAt = now;
+    }
+    for (final p in lib.people) {
+      if (p.diedBook == gone.id) p.diedBook = keep.id;
+    }
+    for (final t in lib.ties) {
+      for (final s in t.states) {
+        if (s.bookId == gone.id) s.bookId = keep.id;
+      }
+    }
+    for (final n in lib.notes) {
+      if (n.bookId == gone.id) n.bookId = keep.id;
+    }
+    for (var i = 0; i < lib.events.length; i++) {
+      final e = lib.events[i];
+      if (e.bookId == gone.id) lib.events[i] = ReadEvent(bookId: keep.id, from: e.from, to: e.to, at: e.at);
+    }
+    for (final p in moved) {
+      final twin = here.where((h) => h.name.toLowerCase() == p.name.toLowerCase()).firstOrNull;
+      if (twin != null) merge(twin, p);
+    }
+    keep
+      ..chapters ??= gone.chapters
+      ..chapter = max(keep.chapter, gone.chapter)
+      ..rating ??= gone.rating
+      ..coverId ??= gone.coverId
+      ..editedAt = now;
+    if (keep.author.isEmpty) keep.author = gone.author;
+    if (keep.chapterNames.isEmpty) keep.chapterNames = gone.chapterNames;
+    _dropBook(gone);
+    arrange(keep, save: false);
+    _before = before;
+    _changed();
+    return keep;
   }
 
   void deleteBook(Book b) {

@@ -27,6 +27,7 @@ class SylApp extends StatefulWidget {
 
 class _SylAppState extends State<SylApp> {
   static const _share = MethodChannel('syl/share');
+  final _slips = SlipKeeper();
   final _nav = GlobalKey<NavigatorState>();
 
   @override
@@ -66,6 +67,7 @@ class _SylAppState extends State<SylApp> {
           builder: (context) => MaterialApp(
             title: 'SYL',
             navigatorKey: _nav,
+            navigatorObservers: [_slips],
             debugShowCheckedModeBanner: false,
             theme: ThemeData(brightness: Brightness.light, fontFamily: 'Alegreya'),
             darkTheme: ThemeData(brightness: Brightness.dark, fontFamily: 'Alegreya'),

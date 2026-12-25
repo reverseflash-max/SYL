@@ -25,6 +25,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final _url = TextEditingController(), _key = TextEditingController(), _model = TextEditingController();
   bool _ready = false;
   String? _test;
+  bool _online = false, _all = false;
+  static const _router = 'https://openrouter.ai/api/v1';
+
+  void _runs(bool online) {
+    if (online == _online) return;
+    setState(() {
+      _online = online;
+      _test = null;
+      // Neither side's address makes sense on the other.
+      _url.text = online ? _router : '';
+      _model.clear();
+    });
+    _saveAi('');
+  }
 
   Store get store => StoreScope.read(context);
 
@@ -37,6 +51,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _url.text = s.aiUrl;
     _key.text = s.aiKey;
     _model.text = s.aiModel;
+    _online = s.aiUrl.startsWith('https://');
   }
 
   @override
@@ -137,20 +152,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   Pick('On', on: st.aiEnabled, onTap: () => store.updateSettings((s) => s.aiEnabled = true)),
                 ]),
                 if (st.aiEnabled) ...[
-                  const SizedBox(height: 14),
-                  Field(controller: _url, label: 'Server address', hint: 'http://192.168.1.20:1234', keyboard: TextInputType.url, caps: TextCapitalization.none, onChanged: _saveAi),
-                  const SizedBox(height: 4),
-                  say('LM Studio, Ollama, OpenRouter, or anything that speaks the OpenAI format. Your question and your notes are sent there.'),
-                  Field(controller: _key, label: 'Key, if it needs one', secret: true, caps: TextCapitalization.none, onChanged: _saveAi),
-                  const SizedBox(height: 4),
-                  say('Stays on this phone. Never in a backup.'),
-                  Field(controller: _model, label: 'Model', hint: 'Leave empty for whatever is loaded', caps: TextCapitalization.none, onChanged: _saveAi),
+                  const SizedBox(height: 16),
+                  const Label('Where does it run?'),
+                  const SizedBox(height: 6),
+                  Wrap(spacing: 7, runSpacing: 7, children: [
+                    Pick('On my computer', on: !_online, onTap: () => _runs(false)),
+                    Pick('Online', on: _online, onTap: () => _runs(true)),
+                  ]),
+                  const SizedBox(height: 12),
+                  if (!_online) ...[
+                    say('Free and private. Install LM Studio on your computer, download any model in it, start its server and let it serve the local network. It shows you an address: type it here.'),
+                    Field(controller: _url, label: 'The address it shows', hint: 'http://192.168.1.20:1234', keyboard: TextInputType.url, caps: TextCapitalization.none, onChanged: _saveAi),
+                  ] else ...[
+                    say('Make an account at openrouter.ai, copy a key from there, and paste it here. Your questions and that book’s map are sent to them, and most models cost a little.'),
+                    Field(controller: _key, label: 'Your key', secret: true, caps: TextCapitalization.none, onChanged: _saveAi),
+                    const SizedBox(height: 4),
+                    say('Stays on this phone. Never in a backup.'),
+                    Field(controller: _model, label: 'Which model', hint: 'Copy its name from their site', caps: TextCapitalization.none, onChanged: _saveAi),
+                  ],
                   const SizedBox(height: 14),
                   Row(children: [
                     Slab('Try it', onTap: st.aiUrl.isEmpty ? null : _tryIt),
                     const SizedBox(width: 14),
                     if (_test != null) Expanded(child: Label(_test!)),
                   ]),
+                  const SizedBox(height: 12),
+                  Align(alignment: Alignment.centerLeft, child: Pick(_all ? 'Fewer settings' : 'Another server', on: false, onTap: () => setState(() => _all = !_all))),
+                  if (_all) ...[
+                    const SizedBox(height: 12),
+                    say('Ollama and anything else that speaks the OpenAI format works too.'),
+                    if (_online)
+                      Field(controller: _url, label: 'Server address', keyboard: TextInputType.url, caps: TextCapitalization.none, onChanged: _saveAi)
+                    else ...[
+                      Field(controller: _key, label: 'Key, if it needs one', secret: true, caps: TextCapitalization.none, onChanged: _saveAi),
+                      const SizedBox(height: 14),
+                      Field(controller: _model, label: 'Model', hint: 'Leave empty for whatever is loaded', caps: TextCapitalization.none, onChanged: _saveAi),
+                    ],
+                  ],
                 ],
                 head('How faces are drawn'),
                 say('From the words you write about someone. Try some on a face.'),

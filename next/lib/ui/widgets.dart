@@ -357,8 +357,25 @@ void showSlip(BuildContext context, String message, {VoidCallback? onUndo, Strin
     ),
   );
   _slip = e;
+  _slipNew = true;
+  Timer(const Duration(milliseconds: 300), () => _slipNew = false);
   overlay.insert(e);
   _slipTimer = Timer(Duration(seconds: onUndo == null ? 3 : 6), hideSlip);
+}
+
+bool _slipNew = false;
+
+/// A message stays with the screen it was about. One that was shown as its
+/// page closed ("Vin is off the map") belongs to the screen underneath.
+class SlipKeeper extends NavigatorObserver {
+  void _turned() {
+    if (!_slipNew) hideSlip();
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) => _turned();
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) => _turned();
 }
 
 void hideSlip() {
@@ -421,7 +438,14 @@ class PageTop extends StatelessWidget {
         Expanded(
           child: Semantics(
             header: true,
-            child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: sign(25, color: p.ink)),
+            // A long title takes two smaller lines, not three dots.
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: title.length > 16 ? 1.25 : 1.6,
+              child: Text(title,
+                  maxLines: title.length > 16 ? 2 : 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: sign(title.length > 34 ? 17 : (title.length > 16 ? 20 : 25), color: p.ink, height: 1)),
+            ),
           ),
         ),
         ...actions,

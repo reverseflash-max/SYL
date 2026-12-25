@@ -234,7 +234,6 @@ class _Spine extends StatelessWidget {
     final p = Paper(book.hue, dark: Paper.of(context).dark);
     final line = [
       _where(book),
-      if (book.rating != null) '${book.rating} out of 5',
       if (book.sample) 'sample',
     ].join(', ');
     return Semantics(

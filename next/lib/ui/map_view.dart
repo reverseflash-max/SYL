@@ -128,6 +128,13 @@ class MapViewState extends State<MapView> with TickerProviderStateMixin {
       _was = _at;
       _walk.forward(from: 0);
     }
+    if (widget.cast.asOf != oldWidget.cast.asOf && widget.focus == null) {
+      // Looking back, the view closes in on whoever was there. They stand
+      // where they always stand.
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (mounted) fit();
+      });
+    }
     _dropped = null;
     _at = places;
     if (widget.focus != oldWidget.focus) {
@@ -556,7 +563,8 @@ class MapPainter extends CustomPainter {
       }
       final tp = TextPainter(
         text: TextSpan(
-            text: detail < .5 && mates.length > 3 ? '$g  ${mates.length}' : g,
+            // One narrow column has room for the name only.
+            text: detail < .5 && mates.length > 3 && box.width > 150 ? '$g  ${mates.length}' : g,
             style: sign((21 / zoom).clamp(24.0, 46.0), color: paper.ink.withValues(alpha: .72 * alpha))),
         textDirection: TextDirection.ltr,
         textAlign: TextAlign.center,

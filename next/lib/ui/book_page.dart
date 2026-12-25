@@ -171,6 +171,8 @@ class _BookPageState extends State<BookPage> {
   }
 
   void _save(Store store) {
+    final had = widget.bookId == null ? store.sameBook(_title.text) : null;
+    if (had != null) return Navigator.pop(context, had.id);
     final title = _title.text.trim(), series = _series.text.trim();
     var chapters = int.tryParse(_chapters.text.trim());
     if (chapters != null && chapters < 1) chapters = null;
@@ -322,6 +324,18 @@ class _BookPageState extends State<BookPage> {
                         }),
                     _found(context, hue),
                     const SizedBox(height: 14),
+                    if (store.sameBook(_title.text, except: b?.id) case final twin?) ...[
+                      Label(b == null ? '${twin.title} is already on your shelf.' : 'There are two of these on your shelf.'),
+                      if (b != null) ...[
+                        const SizedBox(height: 6),
+                        Slab('Put both on one map', size: 19, onTap: () {
+                          final keep = store.joinBooks(b, twin);
+                          showSlip(context, 'Both are on one map now.', onUndo: store.undo);
+                          Navigator.pop(context, !identical(keep, b));
+                        }),
+                      ],
+                      const SizedBox(height: 14),
+                    ],
                     if (b != null && b.coverId == null && _chosen == null && _hits.isEmpty) ...[
                       Slab(_looking ? 'Looking…' : 'Find its cover and chapters', size: 19, onTap: _looking ? null : () => _look(_title.text.trim())),
                       const SizedBox(height: 14),
@@ -415,7 +429,7 @@ class _BookPageState extends State<BookPage> {
                 ),
               ),
               SaveBar(
-                  label: b == null ? 'Start the map' : 'Save',
+                  label: b != null ? 'Save' : (store.sameBook(_title.text) == null ? 'Start the map' : 'Open it'),
                   onTap: _title.text.trim().isEmpty || _busy ? null : () => _save(store)),
             ]),
           ),

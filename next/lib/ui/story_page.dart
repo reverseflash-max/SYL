@@ -55,6 +55,14 @@ class StoryPage extends StatelessWidget {
           const SizedBox(height: 6),
           Text(b.author, textAlign: TextAlign.center, style: text(19, color: p.ink)),
         ],
+        if (b.isFinished) ...[
+          const SizedBox(height: 6),
+          Text(
+              'Finished${b.finishedAt == null ? '' : ' in ${_months[b.finishedAt!.month - 1]} ${b.finishedAt!.year}'}.'
+              '${b.rating == null ? '' : ' How it was: ${_said[b.rating!.clamp(1, 5) - 1]}.'}',
+              textAlign: TextAlign.center,
+              style: text(18, color: p.ink)),
+        ],
         const SizedBox(height: 18),
         Container(width: 64, height: 5, color: p.ground),
         if (empty) ...[
@@ -164,6 +172,12 @@ class StoryPage extends StatelessWidget {
     );
   }
 }
+
+const _said = ['awful', 'not for me', 'fine', 'really good', 'loved it'];
+const _months = [
+  'January', 'February', 'March', 'April', 'May', 'June', //
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
 
 class _Chapter {
   _Chapter(this.n);
