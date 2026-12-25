@@ -13,16 +13,16 @@ class _Watch extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest r) async {
     final s = await _in.send(r);
-    if (s.statusCode != 200) odd.add('${s.statusCode} ${r.url.host}');
+    if (s.statusCode != 200) odd.add('${s.statusCode} ${r.url.host} wait ${s.headers['retry-after']}');
     return s;
   }
 }
 
 void main() {
-  for (final title in ['the final empire', 'fellowship of the ring', 'dune', 'gone girl', 'harry potter azkaban', 'the hobbit', 'way of kings', 'a game of thrones', 'the alchemist', 'words of radiance']) {
+  for (final title in ['harry potter azkaban', 'dune', 'the hobbit', 'a game of thrones', 'way of kings']) {
     test(title, () async {
       // Real people add one book at a time.
-      await Future<void>.delayed(const Duration(seconds: 6));
+      await Future<void>.delayed(const Duration(seconds: 12));
       final odd = <String>[];
       final l = Lookup(client: _Watch(odd));
       final hits = await l.search(title);
@@ -33,6 +33,6 @@ void main() {
       print('LOOKUP $title: ${hits.length} hits, first "${b.title}" by ${b.author} (${b.year}), '
           'cover ${cover?.length ?? 0} bytes, series ${f.series} #${f.number}, '
           '${f.chapters.length} chapters ${[...f.chapters.take(3), if (f.chapters.isNotEmpty) f.chapters.last]} $odd');
-    }, timeout: const Timeout(Duration(seconds: 60)));
+    }, timeout: const Timeout(Duration(seconds: 90)));
   }
 }

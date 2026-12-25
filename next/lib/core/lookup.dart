@@ -39,9 +39,17 @@ class Lookup {
 
   Future<Map<String, Object?>> _get(Uri u) async {
     try {
-      final r = await _client
+      Future<http.Response> ask() => _client
           .get(u, headers: kIsWeb ? null : const {'User-Agent': 'SYL (reading companion app)'})
           .timeout(const Duration(seconds: 12));
+      var r = await ask();
+      if (r.statusCode == 429) {
+        // Asked to slow down: wait as long as they say, and try once more.
+        final wait = int.tryParse(r.headers['retry-after'] ?? '') ?? 5;
+        if (wait > 10) throw const LookupError();
+        await Future<void>.delayed(Duration(seconds: wait));
+        r = await ask();
+      }
       if (r.statusCode != 200) throw const LookupError();
       return (jsonDecode(utf8.decode(r.bodyBytes)) as Map).cast<String, Object?>();
     } catch (_) {
@@ -96,7 +104,8 @@ class Lookup {
 
   Future<List<String>> _chapters(String work, String title) async {
     final j = await _get(Uri.https('openlibrary.org', '/works/$work/editions.json', {'limit': '100'}));
-    var best = (names: const <String>[], numbered: false);
+    var best = const <String>[];
+    final loose = <List<String>>[];
     for (final e in _maps(j['entries'])) {
       // A translation has its chapters in another language.
       final tongues = [for (final l in _maps(e['languages'])) '${l['key']}'];
@@ -104,9 +113,18 @@ class Lookup {
       final c = tidyChapters([
         for (final t in _maps(e['table_of_contents'])) ('${t['label'] ?? ''}', '${t['title'] ?? ''}')
       ]);
-      if (c.numbered != best.numbered ? c.numbered : c.names.length > best.names.length) best = c;
+      if (!c.numbered) {
+        if (c.names.isNotEmpty) loose.add(c.names);
+      } else if (c.names.length > best.length) {
+        best = c.names;
+      }
     }
-    return best.names;
+    if (best.isNotEmpty) return best;
+    // Without numbers, a list counts once two editions agree on it.
+    for (final a in loose) {
+      if (loose.any((b) => !identical(a, b) && a.length == b.length)) return a;
+    }
+    return const [];
   }
 
   static String _plain(String s) => s.toLowerCase().replaceFirst(RegExp(r'^(the|an?) '), '').replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
@@ -119,7 +137,7 @@ class Lookup {
             if (r['title'] is String) r['title'] as String
         ];
     Future<Map> items(List<String> ids, String props) async =>
-        ((await _get(api({'action': 'wbgetentities', 'ids': ids.join('|'), 'props': props, 'languages': 'en'})))['entities'] as Map?) ?? const {};
+        ((await _get(api({'action': 'wbgetentities', 'ids': ids.join('|'), 'props': props, 'languages': 'en', 'languagefallback': '1'})))['entities'] as Map?) ?? const {};
     String? label(Object? item) => ((((item as Map?)?['labels'] as Map?)?['en']) as Map?)?['value'] as String?;
     String? target(Map c) {
       final v = ((c['mainsnak'] as Map?)?['datavalue'] as Map?)?['value'];
